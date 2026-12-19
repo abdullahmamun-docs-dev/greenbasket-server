@@ -415,15 +415,7 @@ function orderRoutes(client) {
   // ADMIN TRANSACTIONS
   // =====================================================
 
-  router.get(
-    "/admin/test",
-    (req, res) => {
-      res.json({
-        message:
-          "Admin order route is working",
-      });
-    }
-  );
+ 
 
   router.get(
     "/admin/transactions",
