@@ -1,5 +1,6 @@
 const express = require("express");
 const { ObjectId } = require("mongodb");
+
 const { verifyToken } = require("../middleware/authMiddleware");
 const { getStoreForManager } = require("../middleware/storeMiddleware");
 
@@ -36,33 +37,33 @@ const productRoutes = (client) => {
 
   // Get products for logged-in store manager
   router.get(
-  "/manager",
-  verifyToken,
-  getStoreForManager(client),
-  async (req, res) => {
-    try {
-      const managerStoreId = req.storeId.toString();
+    "/manager",
+    verifyToken,
+    getStoreForManager(client),
+    async (req, res) => {
+      try {
+        const managerStoreId = req.storeId.toString();
 
-      const products = await productsCollection
-        .find({
-          storeId: managerStoreId,
-        })
-        .sort({ createdAt: -1 })
-        .toArray();
+        const products = await productsCollection
+          .find({
+            storeId: managerStoreId,
+          })
+          .sort({ createdAt: -1 })
+          .toArray();
 
-      res.status(200).json(products);
-    } catch (error) {
-      console.error(
-        "Failed to fetch manager products:",
-        error
-      );
+        res.status(200).json(products);
+      } catch (error) {
+        console.error(
+          "Failed to fetch manager products:",
+          error
+        );
 
-      res.status(500).json({
-        message: "Failed to fetch manager products",
-      });
+        res.status(500).json({
+          message: "Failed to fetch manager products",
+        });
+      }
     }
-  }
-);
+  );
 
   // Get single product
   router.get("/:id", async (req, res) => {
@@ -113,27 +114,71 @@ const productRoutes = (client) => {
           image,
         } = req.body;
 
-        if (!name || !category || !price || !unit) {
+        // Required field validation
+        if (
+          !name?.trim() ||
+          !category?.trim() ||
+          price === undefined ||
+          price === "" ||
+          !unit?.trim()
+        ) {
           return res.status(400).json({
-            message: "Name, category, price and unit are required",
+            message:
+              "Name, category, price and unit are required",
           });
         }
 
+        // Convert values to numbers
         const numericPrice = Number(price);
+
         const numericDiscountedPrice =
           discountedPrice !== undefined &&
           discountedPrice !== ""
             ? Number(discountedPrice)
             : numericPrice;
 
-        const numericStock = Number(stock) || 0;
+        const numericStock =
+          stock !== undefined && stock !== ""
+            ? Number(stock)
+            : 0;
 
+        // Number validation
         if (
-          Number.isNaN(numericPrice) ||
-          Number.isNaN(numericDiscountedPrice)
+          !Number.isFinite(numericPrice) ||
+          !Number.isFinite(numericDiscountedPrice) ||
+          !Number.isFinite(numericStock)
         ) {
           return res.status(400).json({
-            message: "Price values must be valid numbers",
+            message:
+              "Price, discounted price and stock must be valid numbers",
+          });
+        }
+
+        // Price validation
+        if (numericPrice < 0) {
+          return res.status(400).json({
+            message: "Price cannot be negative",
+          });
+        }
+
+        // Discounted price validation
+        if (numericDiscountedPrice < 0) {
+          return res.status(400).json({
+            message: "Discounted price cannot be negative",
+          });
+        }
+
+        if (numericDiscountedPrice > numericPrice) {
+          return res.status(400).json({
+            message:
+              "Discounted price cannot be greater than the original price",
+          });
+        }
+
+        // Stock validation
+        if (numericStock < 0) {
+          return res.status(400).json({
+            message: "Stock cannot be negative",
           });
         }
 
@@ -149,24 +194,34 @@ const productRoutes = (client) => {
           stock: numericStock,
           image: image?.trim() || "",
 
+          // Store information comes from authenticated manager
           storeId: req.storeId.toString(),
-          storeName: req.store.name,
+          storeName:
+            req.store.name ||
+            req.store.storeName ||
+            "GreenBasket Store",
 
           availability:
-            numericStock > 0 ? "In Stock" : "Out of Stock",
+            numericStock > 0
+              ? "In Stock"
+              : "Out of Stock",
 
           createdAt: new Date(),
           updatedAt: new Date(),
         };
 
-        const result = await productsCollection.insertOne(product);
+        const result =
+          await productsCollection.insertOne(product);
 
         res.status(201).json({
           message: "Product created successfully",
           productId: result.insertedId,
         });
       } catch (error) {
-        console.error("Failed to create product:", error);
+        console.error(
+          "Failed to create product:",
+          error
+        );
 
         res.status(500).json({
           message: "Failed to create product",
@@ -184,6 +239,7 @@ const productRoutes = (client) => {
       try {
         const { id } = req.params;
 
+        // Product ID validation
         if (!ObjectId.isValid(id)) {
           return res.status(400).json({
             message: "Invalid product ID",
@@ -201,20 +257,73 @@ const productRoutes = (client) => {
           image,
         } = req.body;
 
-        if (!name || !category || !price || !unit) {
+        // Required field validation
+        if (
+          !name?.trim() ||
+          !category?.trim() ||
+          price === undefined ||
+          price === "" ||
+          !unit?.trim()
+        ) {
           return res.status(400).json({
-            message: "Name, category, price and unit are required",
+            message:
+              "Name, category, price and unit are required",
           });
         }
 
+        // Convert values to numbers
         const numericPrice = Number(price);
+
         const numericDiscountedPrice =
           discountedPrice !== undefined &&
           discountedPrice !== ""
             ? Number(discountedPrice)
             : numericPrice;
 
-        const numericStock = Number(stock) || 0;
+        const numericStock =
+          stock !== undefined && stock !== ""
+            ? Number(stock)
+            : 0;
+
+        // Number validation
+        if (
+          !Number.isFinite(numericPrice) ||
+          !Number.isFinite(numericDiscountedPrice) ||
+          !Number.isFinite(numericStock)
+        ) {
+          return res.status(400).json({
+            message:
+              "Price, discounted price and stock must be valid numbers",
+          });
+        }
+
+        // Price validation
+        if (numericPrice < 0) {
+          return res.status(400).json({
+            message: "Price cannot be negative",
+          });
+        }
+
+        // Discounted price validation
+        if (numericDiscountedPrice < 0) {
+          return res.status(400).json({
+            message: "Discounted price cannot be negative",
+          });
+        }
+
+        if (numericDiscountedPrice > numericPrice) {
+          return res.status(400).json({
+            message:
+              "Discounted price cannot be greater than the original price",
+          });
+        }
+
+        // Stock validation
+        if (numericStock < 0) {
+          return res.status(400).json({
+            message: "Stock cannot be negative",
+          });
+        }
 
         const updatedProduct = {
           name: name.trim(),
@@ -229,20 +338,26 @@ const productRoutes = (client) => {
           image: image?.trim() || "",
 
           availability:
-            numericStock > 0 ? "In Stock" : "Out of Stock",
+            numericStock > 0
+              ? "In Stock"
+              : "Out of Stock",
 
           updatedAt: new Date(),
         };
 
-        const result = await productsCollection.updateOne(
-          {
-            _id: new ObjectId(id),
-            storeId: req.storeId.toString(),
-          },
-          {
-            $set: updatedProduct,
-          }
-        );
+        // Important:
+        // Manager can update only products
+        // belonging to their assigned store.
+        const result =
+          await productsCollection.updateOne(
+            {
+              _id: new ObjectId(id),
+              storeId: req.storeId.toString(),
+            },
+            {
+              $set: updatedProduct,
+            }
+          );
 
         if (result.matchedCount === 0) {
           return res.status(404).json({
@@ -255,7 +370,10 @@ const productRoutes = (client) => {
           message: "Product updated successfully",
         });
       } catch (error) {
-        console.error("Failed to update product:", error);
+        console.error(
+          "Failed to update product:",
+          error
+        );
 
         res.status(500).json({
           message: "Failed to update product",
@@ -273,16 +391,20 @@ const productRoutes = (client) => {
       try {
         const { id } = req.params;
 
+        // Product ID validation
         if (!ObjectId.isValid(id)) {
           return res.status(400).json({
             message: "Invalid product ID",
           });
         }
 
-        const result = await productsCollection.deleteOne({
-          _id: new ObjectId(id),
-          storeId: req.storeId.toString(),
-        });
+        // Manager can delete only products
+        // belonging to their assigned store.
+        const result =
+          await productsCollection.deleteOne({
+            _id: new ObjectId(id),
+            storeId: req.storeId.toString(),
+          });
 
         if (result.deletedCount === 0) {
           return res.status(404).json({
@@ -295,7 +417,10 @@ const productRoutes = (client) => {
           message: "Product deleted successfully",
         });
       } catch (error) {
-        console.error("Failed to delete product:", error);
+        console.error(
+          "Failed to delete product:",
+          error
+        );
 
         res.status(500).json({
           message: "Failed to delete product",
