@@ -338,10 +338,9 @@ const adminRoutes = (client) => {
 
                 res.status(200).json({
                     message:
-                        `Store Manager ${
-                            status === "active"
-                                ? "activated"
-                                : "deactivated"
+                        `Store Manager ${status === "active"
+                            ? "activated"
+                            : "deactivated"
                         } successfully`,
                     status,
                 });
@@ -358,7 +357,208 @@ const adminRoutes = (client) => {
             }
         }
     );
+    // =========================================
+    // GET ACTIVE STORE MANAGERS
+    // =========================================
 
+    router.get(
+        "/managers",
+        verifyToken,
+        verifyAdmin,
+        async (req, res) => {
+            try {
+                const managers =
+                    await usersCollection
+                        .find(
+                            {
+                                role: "Store Manager",
+                                status: {
+                                    $ne: "inactive",
+                                },
+                            },
+                            {
+                                projection: {
+                                    password: 0,
+                                    passwordHash: 0,
+                                },
+                            }
+                        )
+                        .sort({
+                            name: 1,
+                            createdAt: -1,
+                        })
+                        .toArray();
+
+                res.status(200).json({
+                    managers,
+                });
+            } catch (error) {
+                console.error(
+                    "Failed to load store managers:",
+                    error
+                );
+
+                res.status(500).json({
+                    message:
+                        "Failed to load store managers",
+                });
+            }
+        }
+    );
+
+    // =========================================
+    // ASSIGN / CHANGE STORE MANAGER
+    // =========================================
+
+    router.patch(
+        "/stores/:id/manager",
+        verifyToken,
+        verifyAdmin,
+        async (req, res) => {
+            try {
+                const { id } = req.params;
+                const { managerId } = req.body;
+
+                if (!ObjectId.isValid(id)) {
+                    return res.status(400).json({
+                        message:
+                            "Invalid store ID",
+                    });
+                }
+
+                const store =
+                    await storesCollection.findOne({
+                        _id: new ObjectId(id),
+                    });
+
+                if (!store) {
+                    return res.status(404).json({
+                        message:
+                            "Store not found",
+                    });
+                }
+
+                // =====================================
+                // UNASSIGN MANAGER
+                // =====================================
+
+                if (
+                    managerId === null ||
+                    managerId === "" ||
+                    typeof managerId === "undefined"
+                ) {
+                    await storesCollection.updateOne(
+                        {
+                            _id: new ObjectId(id),
+                        },
+                        {
+                            $unset: {
+                                managerId: "",
+                            },
+                            $set: {
+                                updatedAt:
+                                    new Date(),
+                            },
+                        }
+                    );
+
+                    return res.status(200).json({
+                        message:
+                            "Store manager removed successfully",
+                        manager: null,
+                    });
+                }
+
+                // =====================================
+                // VALIDATE MANAGER ID
+                // =====================================
+
+                if (!ObjectId.isValid(managerId)) {
+                    return res.status(400).json({
+                        message:
+                            "Invalid manager ID",
+                    });
+                }
+
+                // =====================================
+                // CHECK MANAGER
+                // =====================================
+
+                const manager =
+                    await usersCollection.findOne({
+                        _id: new ObjectId(managerId),
+                        role: "Store Manager",
+                    });
+
+                if (!manager) {
+                    return res.status(404).json({
+                        message:
+                            "Store Manager not found",
+                    });
+                }
+
+                // =====================================
+                // ONLY ACTIVE MANAGERS CAN BE ASSIGNED
+                // =====================================
+
+                if (
+                    manager.status === "inactive"
+                ) {
+                    return res.status(400).json({
+                        message:
+                            "Inactive Store Managers cannot be assigned",
+                    });
+                }
+
+                // =====================================
+                // ASSIGN MANAGER
+                // =====================================
+
+                await storesCollection.updateOne(
+                    {
+                        _id: new ObjectId(id),
+                    },
+                    {
+                        $set: {
+                            managerId:
+                                new ObjectId(
+                                    managerId
+                                ),
+                            updatedAt:
+                                new Date(),
+                        },
+                    }
+                );
+
+                res.status(200).json({
+                    message:
+                        "Store manager assigned successfully",
+                    manager: {
+                        _id: manager._id,
+                        name:
+                            manager.name ||
+                            manager.displayName ||
+                            "Store Manager",
+                        email:
+                            manager.email ||
+                            "",
+                        role:
+                            manager.role,
+                    },
+                });
+            } catch (error) {
+                console.error(
+                    "Failed to assign store manager:",
+                    error
+                );
+
+                res.status(500).json({
+                    message:
+                        "Failed to assign store manager",
+                });
+            }
+        }
+    );
     // =========================================
     // GET ALL STORES
     // =========================================
@@ -529,10 +729,9 @@ const adminRoutes = (client) => {
 
                 res.status(200).json({
                     message:
-                        `Store ${
-                            status === "active"
-                                ? "activated"
-                                : "deactivated"
+                        `Store ${status === "active"
+                            ? "activated"
+                            : "deactivated"
                         } successfully`,
                     status,
                 });
