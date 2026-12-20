@@ -116,8 +116,6 @@ function orderRoutes(client) {
         // =================================================
         // STORE SALES
         // Only Delivered orders are counted as sales.
-        // Pending / Confirm / Ready / Out for Delivery
-        // / Cancelled orders are NOT counted.
         // =================================================
 
         const totalSales =
@@ -415,8 +413,6 @@ function orderRoutes(client) {
   // ADMIN TRANSACTIONS
   // =====================================================
 
- 
-
   router.get(
     "/admin/transactions",
     verifyToken,
@@ -641,6 +637,9 @@ function orderRoutes(client) {
         const ordersCollection =
           database.collection("orders");
 
+        const productsCollection =
+          database.collection("products");
+
         const orders =
           await ordersCollection
             .find({
@@ -652,8 +651,114 @@ function orderRoutes(client) {
             })
             .toArray();
 
+        // =================================================
+        // GET PRODUCT IDS FROM ORDER ITEMS
+        // =================================================
+
+        const productIds = [
+          ...new Set(
+            orders
+              .flatMap(
+                (order) =>
+                  order.items || []
+              )
+              .map(
+                (item) =>
+                  String(
+                    item.productId || ""
+                  )
+              )
+              .filter((id) =>
+                ObjectId.isValid(id)
+              )
+          ),
+        ];
+
+        // =================================================
+        // FETCH PRODUCTS
+        // =================================================
+
+        const products =
+          productIds.length > 0
+            ? await productsCollection
+                .find({
+                  _id: {
+                    $in: productIds.map(
+                      (id) =>
+                        new ObjectId(id)
+                    ),
+                  },
+                })
+                .project({
+                  image: 1,
+                  name: 1,
+                  price: 1,
+                  discountedPrice: 1,
+                })
+                .toArray()
+            : [];
+
+        // =================================================
+        // CREATE PRODUCT MAP
+        // =================================================
+
+        const productMap =
+          new Map(
+            products.map(
+              (product) => [
+                product._id.toString(),
+                product,
+              ]
+            )
+          );
+
+        // =================================================
+        // ADD PRODUCT IMAGE TO ORDER ITEMS
+        // =================================================
+
+        const enrichedOrders =
+          orders.map(
+            (order) => ({
+              ...order,
+
+              items: (
+                order.items || []
+              ).map(
+                (item) => {
+                  const product =
+                    productMap.get(
+                      String(
+                        item.productId ||
+                          ""
+                      )
+                    );
+
+                  return {
+                    ...item,
+
+                    image:
+                      item.image ||
+                      product?.image ||
+                      null,
+
+                    name:
+                      item.name ||
+                      product?.name ||
+                      "Product",
+
+                    price:
+                      item.price ??
+                      product?.discountedPrice ??
+                      product?.price ??
+                      0,
+                  };
+                }
+              ),
+            })
+          );
+
         res.status(200).json(
-          orders
+          enrichedOrders
         );
       } catch (error) {
         console.error(
