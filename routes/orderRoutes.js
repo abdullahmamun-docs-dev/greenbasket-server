@@ -926,7 +926,7 @@ function orderRoutes(client) {
 
         const allowedPaymentMethods = [
           "cod",
-          "sslcommerz",
+          "stripe",
         ];
 
         const paymentMethod =
