@@ -49,30 +49,279 @@ const categoryRoutes = (client) => {
         const categories =
           await categoriesCollection
             .aggregate([
+              // -----------------------------------------
+              // MAP PRODUCT CATEGORIES TO ADMIN CATEGORIES
+              // -----------------------------------------
               {
                 $lookup: {
                   from: "products",
+
                   let: {
-                    categoryName: "$name",
+                    adminCategory: "$name",
                   },
+
                   pipeline: [
                     {
                       $match: {
                         $expr: {
-                          $eq: [
-                            "$category",
-                            "$$categoryName",
+                          $or: [
+                            // Bakery → Bakery
+                            {
+                              $and: [
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$category",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "bakery",
+                                  ],
+                                },
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$$adminCategory",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "bakery",
+                                  ],
+                                },
+                              ],
+                            },
+
+                            // Dairy → Dairy & Eggs
+                            {
+                              $and: [
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$category",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "dairy",
+                                  ],
+                                },
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$$adminCategory",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "dairy & eggs",
+                                  ],
+                                },
+                              ],
+                            },
+
+                            // Fruits → Fruits & Vegetables
+                            {
+                              $and: [
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$category",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "fruits",
+                                  ],
+                                },
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$$adminCategory",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "fruits & vegetables",
+                                  ],
+                                },
+                              ],
+                            },
+
+                            // Vegetables → Fruits & Vegetables
+                            {
+                              $and: [
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$category",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "vegetables",
+                                  ],
+                                },
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$$adminCategory",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "fruits & vegetables",
+                                  ],
+                                },
+                              ],
+                            },
+
+                            // Pantry → Cooking Essentials
+                            {
+                              $and: [
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$category",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "pantry",
+                                  ],
+                                },
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$$adminCategory",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "cooking essentials",
+                                  ],
+                                },
+                              ],
+                            },
+
+                            // Meat → Meat & Fish
+                            {
+                              $and: [
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$category",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "meat",
+                                  ],
+                                },
+                                {
+                                  $eq: [
+                                    {
+                                      $toLower: {
+                                        $trim: {
+                                          input: {
+                                            $ifNull: [
+                                              "$$adminCategory",
+                                              "",
+                                            ],
+                                          },
+                                        },
+                                      },
+                                    },
+                                    "meat & fish",
+                                  ],
+                                },
+                              ],
+                            },
                           ],
                         },
                       },
                     },
+
                     {
                       $count: "count",
                     },
                   ],
+
                   as: "productStats",
                 },
               },
+
+              // -----------------------------------------
+              // ADD PRODUCT COUNT
+              // -----------------------------------------
+
               {
                 $addFields: {
                   productCount: {
@@ -88,11 +337,21 @@ const categoryRoutes = (client) => {
                   },
                 },
               },
+
+              // -----------------------------------------
+              // REMOVE TEMPORARY FIELD
+              // -----------------------------------------
+
               {
                 $project: {
                   productStats: 0,
                 },
               },
+
+              // -----------------------------------------
+              // SORT
+              // -----------------------------------------
+
               {
                 $sort: {
                   name: 1,
@@ -117,6 +376,7 @@ const categoryRoutes = (client) => {
       }
     }
   );
+
 
   // =========================================
   // CREATE CATEGORY
@@ -175,6 +435,7 @@ const categoryRoutes = (client) => {
         res.status(201).json({
           message:
             "Category created successfully",
+
           category: {
             ...category,
             _id: result.insertedId,
@@ -226,31 +487,50 @@ const categoryRoutes = (client) => {
           });
         }
 
+        const categoryId =
+          new ObjectId(id);
+
         const cleanName =
           name.trim();
 
+        // Find the existing category first.
         const existingCategory =
+          await categoriesCollection.findOne({
+            _id: categoryId,
+          });
+
+        if (!existingCategory) {
+          return res.status(404).json({
+            message:
+              "Category not found",
+          });
+        }
+
+        // Prevent duplicate category names.
+        const duplicateCategory =
           await categoriesCollection.findOne({
             name: {
               $regex: `^${cleanName}$`,
               $options: "i",
             },
+
             _id: {
-              $ne: new ObjectId(id),
+              $ne: categoryId,
             },
           });
 
-        if (existingCategory) {
+        if (duplicateCategory) {
           return res.status(409).json({
             message:
               "Another category with this name already exists",
           });
         }
 
+        // Update the category itself.
         const result =
           await categoriesCollection.updateOne(
             {
-              _id: new ObjectId(id),
+              _id: categoryId,
             },
             {
               $set: {
@@ -269,6 +549,50 @@ const categoryRoutes = (client) => {
             message:
               "Category not found",
           });
+        }
+
+        // =====================================
+        // KEEP PRODUCTS CONNECTED TO CATEGORY
+        // =====================================
+
+        // If the category name changed,
+        // update all related products as well.
+        const oldCategoryName =
+          String(
+            existingCategory.name || ""
+          ).trim();
+
+        if (
+          oldCategoryName.toLowerCase() !==
+          cleanName.toLowerCase()
+        ) {
+          await productsCollection.updateMany(
+            {
+              $expr: {
+                $eq: [
+                  {
+                    $toLower: {
+                      $trim: {
+                        input: {
+                          $ifNull: [
+                            "$category",
+                            "",
+                          ],
+                        },
+                      },
+                    },
+                  },
+                  oldCategoryName.toLowerCase(),
+                ],
+              },
+            },
+            {
+              $set: {
+                category: cleanName,
+                updatedAt: new Date(),
+              },
+            }
+          );
         }
 
         res.status(200).json({
@@ -344,11 +668,11 @@ const categoryRoutes = (client) => {
 
         res.status(200).json({
           message:
-            `Category ${
-              status === "active"
-                ? "activated"
-                : "deactivated"
+            `Category ${status === "active"
+              ? "activated"
+              : "deactivated"
             } successfully`,
+
           status,
         });
       } catch (error) {
@@ -396,10 +720,37 @@ const categoryRoutes = (client) => {
           });
         }
 
+        // Count products using this category
+        // in a case-insensitive and whitespace-safe way.
+        const categoryName =
+          String(
+            category.name || ""
+          )
+            .trim()
+            .toLowerCase();
+
         const productCount =
-          await productsCollection.countDocuments({
-            category: category.name,
-          });
+          await productsCollection.countDocuments(
+            {
+              $expr: {
+                $eq: [
+                  {
+                    $toLower: {
+                      $trim: {
+                        input: {
+                          $ifNull: [
+                            "$category",
+                            "",
+                          ],
+                        },
+                      },
+                    },
+                  },
+                  categoryName,
+                ],
+              },
+            }
+          );
 
         if (productCount > 0) {
           return res.status(400).json({
