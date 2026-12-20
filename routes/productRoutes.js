@@ -17,6 +17,38 @@ const productRoutes = (client) => {
     });
   });
 
+  // // Temporary category debug route
+  // router.get("/debug/categories", async (req, res) => {
+  //   try {
+  //     const categoryStats = await productsCollection
+  //       .aggregate([
+  //         {
+  //           $group: {
+  //             _id: "$category",
+  //             count: { $sum: 1 },
+  //           },
+  //         },
+  //         {
+  //           $sort: {
+  //             count: -1,
+  //           },
+  //         },
+  //       ])
+  //       .toArray();
+
+  //     res.status(200).json(categoryStats);
+  //   } catch (error) {
+  //     console.error(
+  //       "Failed to load product category stats:",
+  //       error
+  //     );
+
+  //     res.status(500).json({
+  //       message: "Failed to load product category stats",
+  //     });
+  //   }
+  // });
+
   // Get all products
   router.get("/", async (req, res) => {
     try {
@@ -133,7 +165,7 @@ const productRoutes = (client) => {
 
         const numericDiscountedPrice =
           discountedPrice !== undefined &&
-          discountedPrice !== ""
+            discountedPrice !== ""
             ? Number(discountedPrice)
             : numericPrice;
 
@@ -276,7 +308,7 @@ const productRoutes = (client) => {
 
         const numericDiscountedPrice =
           discountedPrice !== undefined &&
-          discountedPrice !== ""
+            discountedPrice !== ""
             ? Number(discountedPrice)
             : numericPrice;
 
