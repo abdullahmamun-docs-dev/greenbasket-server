@@ -78,13 +78,10 @@ async function verifyToken(req, res, next) {
       Block inactive Store Managers even if
       they still have a valid JWT token.
     */
-    if (
-      user.role === "Store Manager" &&
-      user.status === "inactive"
-    ) {
+    if (user.status === "inactive") {
       return res.status(403).json({
         message:
-          "Your Store Manager account has been deactivated. Please contact the administrator.",
+          "Your account has been deactivated. Please contact the administrator.",
       });
     }
 
