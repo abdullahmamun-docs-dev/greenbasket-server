@@ -920,6 +920,31 @@ function orderRoutes(client) {
           });
         }
 
+        // =================================================
+        // PAYMENT METHOD VALIDATION
+        // =================================================
+
+        const allowedPaymentMethods = [
+          "cod",
+          "sslcommerz",
+        ];
+
+        const paymentMethod =
+          String(
+            order.paymentMethod || "cod"
+          ).toLowerCase();
+
+        if (
+          !allowedPaymentMethods.includes(
+            paymentMethod
+          )
+        ) {
+          return res.status(400).json({
+            message:
+              "Invalid payment method",
+          });
+        }
+
         const database =
           client.db("greenbasket");
 
@@ -953,9 +978,7 @@ function orderRoutes(client) {
           deliveryAddress:
             order.deliveryAddress,
 
-          paymentMethod:
-            order.paymentMethod ||
-            "cod",
+          paymentMethod,
 
           userId:
             String(
