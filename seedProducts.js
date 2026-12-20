@@ -683,7 +683,18 @@ const products = [
       "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=800",
   },
 
-  
+  {
+    name: "Garlic Bread",
+    category: "Bakery",
+    storeName: "GreenBasket Bakery",
+    description: "Soft freshly baked garlic bread with a delicious buttery flavor.",
+    price: 180,
+    discountedPrice: 160,
+    unit: "pack",
+    stock: 15,
+    image:
+      "https://images.unsplash.com/photo-1619535860434-cf9b902a7f1d?w=800",
+  },
 
   {
     name: "Chocolate Cookies",
