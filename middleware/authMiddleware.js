@@ -1,6 +1,14 @@
 const jwt = require("jsonwebtoken");
+const { ObjectId } = require("mongodb");
 
-function verifyToken(req, res, next) {
+let usersCollection = null;
+
+function configureAuthMiddleware(client) {
+  const db = client.db("greenbasket");
+  usersCollection = db.collection("users");
+}
+
+async function verifyToken(req, res, next) {
   try {
     const authHeader = req.headers.authorization;
 
@@ -44,9 +52,47 @@ function verifyToken(req, res, next) {
       });
     }
 
+    if (!ObjectId.isValid(userId)) {
+      return res.status(401).json({
+        message: "Invalid user information",
+      });
+    }
+
+    if (!usersCollection) {
+      return res.status(500).json({
+        message: "Authentication service is not initialized",
+      });
+    }
+
+    const user = await usersCollection.findOne({
+      _id: new ObjectId(userId),
+    });
+
+    if (!user) {
+      return res.status(401).json({
+        message: "User account no longer exists",
+      });
+    }
+
+    /*
+      Block inactive Store Managers even if
+      they still have a valid JWT token.
+    */
+    if (
+      user.role === "Store Manager" &&
+      user.status === "inactive"
+    ) {
+      return res.status(403).json({
+        message:
+          "Your Store Manager account has been deactivated. Please contact the administrator.",
+      });
+    }
+
     req.user = {
       ...decoded,
       userId: String(userId),
+      role: user.role,
+      email: user.email,
     };
 
     next();
@@ -64,4 +110,5 @@ function verifyToken(req, res, next) {
 
 module.exports = {
   verifyToken,
+  configureAuthMiddleware,
 };

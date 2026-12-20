@@ -16,7 +16,9 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const categoryRoutes = require("./routes/categoryRoutes");
 
 const aiRoutes = require("./routes/aiRoutes");
-
+const {
+  configureAuthMiddleware,
+} = require("./middleware/authMiddleware");
 
 if (!MONGODB_URI) {
   console.error(
@@ -29,13 +31,14 @@ if (!MONGODB_URI) {
 const client = new MongoClient(
   MONGODB_URI
 );
+configureAuthMiddleware(client);
 
 app.use(
   cors({
-    origin: true,
+    origin: process.env.CLIENT_URL,
+    credentials: true,
   })
 );
-
 app.use(express.json());
 
 app.get("/", (req, res) => {

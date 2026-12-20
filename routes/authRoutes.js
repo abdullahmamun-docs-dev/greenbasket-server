@@ -115,6 +115,15 @@ const authRoutes = (client) => {
                     message: "Invalid email or password",
                 });
             }
+            if (
+                user.role === "Store Manager" &&
+                user.status === "inactive"
+            ) {
+                return res.status(403).json({
+                    message:
+                        "Your Store Manager account has been deactivated. Please contact the administrator.",
+                });
+            }
 
             const token = jwt.sign(
                 {

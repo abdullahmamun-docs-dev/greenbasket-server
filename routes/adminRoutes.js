@@ -93,7 +93,9 @@ const adminRoutes = (client) => {
                     }),
 
                     ordersCollection.countDocuments({
-                        paymentStatus: "paid",
+                        paymentStatus: {
+                            $regex: /^paid$/i,
+                        },
                     }),
 
                     ordersCollection
@@ -105,13 +107,19 @@ const adminRoutes = (client) => {
                         .toArray(),
                 ]);
 
+                // =====================================
+                // TOTAL PLATFORM SALES
+                // Only paid orders are counted.
+                // =====================================
+
                 const salesResult =
                     await ordersCollection
                         .aggregate([
                             {
                                 $match: {
-                                    paymentStatus:
-                                        "paid",
+                                    paymentStatus: {
+                                        $regex: /^paid$/i,
+                                    },
                                 },
                             },
                             {
@@ -120,7 +128,8 @@ const adminRoutes = (client) => {
                                     totalSales: {
                                         $sum: {
                                             $convert: {
-                                                input: "$total",
+                                                input:
+                                                    "$total",
                                                 to: "double",
                                                 onError: 0,
                                                 onNull: 0,
@@ -135,6 +144,10 @@ const adminRoutes = (client) => {
                 const totalSales =
                     salesResult[0]
                         ?.totalSales || 0;
+
+                // =====================================
+                // STORE MANAGER STATISTICS
+                // =====================================
 
                 const managerCount =
                     await usersCollection.countDocuments(
@@ -278,7 +291,7 @@ const adminRoutes = (client) => {
                     });
                 }
 
-                // Admin account cannot be disabled
+                // Admin account cannot be disabled.
                 if (
                     user.role === "Admin"
                 ) {
@@ -289,8 +302,7 @@ const adminRoutes = (client) => {
                 }
 
                 // Only Store Managers can be
-                // activated/deactivated from
-                // this management feature.
+                // activated/deactivated here.
                 if (
                     user.role !==
                     "Store Manager"
@@ -326,9 +338,10 @@ const adminRoutes = (client) => {
 
                 res.status(200).json({
                     message:
-                        `Store Manager ${status === "active"
-                            ? "activated"
-                            : "deactivated"
+                        `Store Manager ${
+                            status === "active"
+                                ? "activated"
+                                : "deactivated"
                         } successfully`,
                     status,
                 });
@@ -345,6 +358,7 @@ const adminRoutes = (client) => {
             }
         }
     );
+
     // =========================================
     // GET ALL STORES
     // =========================================
@@ -361,15 +375,18 @@ const adminRoutes = (client) => {
                             {
                                 $lookup: {
                                     from: "users",
-                                    localField: "managerId",
-                                    foreignField: "_id",
+                                    localField:
+                                        "managerId",
+                                    foreignField:
+                                        "_id",
                                     as: "manager",
                                 },
                             },
                             {
                                 $unwind: {
                                     path: "$manager",
-                                    preserveNullAndEmptyArrays: true,
+                                    preserveNullAndEmptyArrays:
+                                        true,
                                 },
                             },
                             {
@@ -377,7 +394,8 @@ const adminRoutes = (client) => {
                                     from: "products",
                                     let: {
                                         storeId: {
-                                            $toString: "$_id",
+                                            $toString:
+                                                "$_id",
                                         },
                                     },
                                     pipeline: [
@@ -392,7 +410,8 @@ const adminRoutes = (client) => {
                                             },
                                         },
                                         {
-                                            $count: "count",
+                                            $count:
+                                                "count",
                                         },
                                     ],
                                     as: "productStats",
@@ -510,9 +529,10 @@ const adminRoutes = (client) => {
 
                 res.status(200).json({
                     message:
-                        `Store ${status === "active"
-                            ? "activated"
-                            : "deactivated"
+                        `Store ${
+                            status === "active"
+                                ? "activated"
+                                : "deactivated"
                         } successfully`,
                     status,
                 });
@@ -525,6 +545,209 @@ const adminRoutes = (client) => {
                 res.status(500).json({
                     message:
                         "Failed to update store status",
+                });
+            }
+        }
+    );
+
+    // =========================================
+    // ADMIN ANALYTICS
+    // =========================================
+
+    router.get(
+        "/analytics",
+        verifyToken,
+        verifyAdmin,
+        async (req, res) => {
+            try {
+                // =====================================
+                // ORDER STATUS ANALYTICS
+                // =====================================
+
+                const orderStatusResult =
+                    await ordersCollection
+                        .aggregate([
+                            {
+                                $group: {
+                                    _id: "$status",
+                                    count: {
+                                        $sum: 1,
+                                    },
+                                },
+                            },
+                            {
+                                $sort: {
+                                    count: -1,
+                                },
+                            },
+                        ])
+                        .toArray();
+
+                // =====================================
+                // PAYMENT STATUS ANALYTICS
+                // =====================================
+
+                const paymentStatusResult =
+                    await ordersCollection
+                        .aggregate([
+                            {
+                                $group: {
+                                    _id: {
+                                        $toLower: {
+                                            $ifNull: [
+                                                "$paymentStatus",
+                                                "unpaid",
+                                            ],
+                                        },
+                                    },
+                                    count: {
+                                        $sum: 1,
+                                    },
+                                },
+                            },
+                            {
+                                $sort: {
+                                    count: -1,
+                                },
+                            },
+                        ])
+                        .toArray();
+
+                // =====================================
+                // STORE PERFORMANCE
+                //
+                // Only PAID orders count toward sales.
+                //
+                // Store sales =
+                // product price × product quantity
+                //
+                // Orders are counted uniquely so that
+                // one order containing multiple products
+                // from the same store counts as 1 order.
+                // =====================================
+
+                const storePerformance =
+                    await ordersCollection
+                        .aggregate([
+                            {
+                                $match: {
+                                    paymentStatus: {
+                                        $regex: /^paid$/i,
+                                    },
+                                },
+                            },
+
+                            {
+                                $unwind: "$items",
+                            },
+
+                            {
+                                $match: {
+                                    "items.storeId": {
+                                        $exists: true,
+                                        $ne: "",
+                                        $ne: null,
+                                    },
+                                },
+                            },
+
+                            {
+                                $addFields: {
+                                    itemSales: {
+                                        $multiply: [
+                                            {
+                                                $convert: {
+                                                    input:
+                                                        "$items.price",
+                                                    to: "double",
+                                                    onError: 0,
+                                                    onNull: 0,
+                                                },
+                                            },
+                                            {
+                                                $convert: {
+                                                    input:
+                                                        "$items.quantity",
+                                                    to: "double",
+                                                    onError: 0,
+                                                    onNull: 0,
+                                                },
+                                            },
+                                        ],
+                                    },
+                                },
+                            },
+
+                            {
+                                $group: {
+                                    _id: "$items.storeId",
+
+                                    storeName: {
+                                        $first:
+                                            "$items.storeName",
+                                    },
+
+                                    orderIds: {
+                                        $addToSet:
+                                            "$_id",
+                                    },
+
+                                    sales: {
+                                        $sum: "$itemSales",
+                                    },
+                                },
+                            },
+
+                            {
+                                $project: {
+                                    _id: 1,
+
+                                    storeName: {
+                                        $ifNull: [
+                                            "$storeName",
+                                            "Unknown Store",
+                                        ],
+                                    },
+
+                                    orders: {
+                                        $size:
+                                            "$orderIds",
+                                    },
+
+                                    sales: 1,
+                                },
+                            },
+
+                            {
+                                $sort: {
+                                    sales: -1,
+                                },
+                            },
+
+                            {
+                                $limit: 6,
+                            },
+                        ])
+                        .toArray();
+
+                res.status(200).json({
+                    orderStatus:
+                        orderStatusResult,
+
+                    paymentStatus:
+                        paymentStatusResult,
+
+                    storePerformance,
+                });
+            } catch (error) {
+                console.error(
+                    "Admin analytics error:",
+                    error
+                );
+
+                res.status(500).json({
+                    message:
+                        "Failed to load admin analytics",
                 });
             }
         }
