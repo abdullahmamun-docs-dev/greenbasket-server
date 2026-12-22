@@ -15,7 +15,7 @@ const {
   configureAuthMiddleware,
   verifyToken,
 } = require("./middleware/authMiddleware");
-
+const reviewRoutes = require("./routes/reviewRoutes");
 const {
   getStoreForManager,
 } = require("./middleware/storeMiddleware");
@@ -95,6 +95,7 @@ app.use(
   "/api/orders",
   orderRoutes(client)
 );
+app.use("/api/reviews", reviewRoutes(client));
 
 app.use(
   "/api/payments",
