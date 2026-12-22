@@ -502,9 +502,10 @@ function aiRoutes(client) {
     const lines = displayProducts
       .map(
         (product) =>
-          `• ${product.name} — ৳${product.price}${product.unit !== "N/A"
-            ? ` / ${product.unit}`
-            : ""
+          `• ${product.name} — ৳${product.price}${
+            product.unit !== "N/A"
+              ? ` / ${product.unit}`
+              : ""
           } — ${product.stock} in stock`
       )
       .join("\n");
@@ -551,6 +552,9 @@ function aiRoutes(client) {
       "groceries for the week",
       "groceries for this week",
       "groceries for the month",
+      "family groceries",
+      "groceries for family",
+      "shopping for family",
       "সাপ্তাহিক বাজার",
       "সাপ্তাহিক বাজারের তালিকা",
       "মাসিক বাজার",
@@ -566,6 +570,76 @@ function aiRoutes(client) {
 
     return groceryListTerms.some((term) =>
       text.includes(term)
+    );
+  };
+
+  // =========================================================
+  // MEAL / FOOD / RECOMMENDATION INTENT
+  // =========================================================
+
+  const isMealQuestion = (message) => {
+    const text = normalizeText(message);
+
+    return (
+      /healthy.*(breakfast|lunch|dinner|meal|food)/i.test(
+        text
+      ) ||
+      /(breakfast|lunch|dinner|meal).*(healthy|family|people|person)/i.test(
+        text
+      ) ||
+      /suggest.*(breakfast|lunch|dinner|meal|food)/i.test(
+        text
+      ) ||
+      /recommend.*(breakfast|lunch|dinner|meal|food)/i.test(
+        text
+      ) ||
+      /what.*(cook|meal|dinner|lunch|breakfast)/i.test(
+        text
+      ) ||
+      /what.*should.*(cook|eat)/i.test(text) ||
+      /meal.*plan/i.test(text) ||
+      /meal.*suggest/i.test(text) ||
+      /family.*(dinner|meal|food)/i.test(text) ||
+      /(dinner|lunch|breakfast).*for.*\d+/i.test(
+        text
+      ) ||
+      /healthy food/i.test(text) ||
+      /healthy meal/i.test(text) ||
+      /healthy grocery/i.test(text) ||
+      /healthy groceries/i.test(text) ||
+      /recipe/i.test(text) ||
+      /recipes/i.test(text) ||
+      /ingredients.*for/i.test(text) ||
+      /what.*ingredients/i.test(text) ||
+      /কি রান্না/i.test(message) ||
+      /কি খাব/i.test(message) ||
+      /কী রান্না/i.test(message) ||
+      /কী খাব/i.test(message) ||
+      /স্বাস্থ্যকর/i.test(message) ||
+      /রেসিপি/i.test(message) ||
+      /উপকরণ/i.test(message)
+    );
+  };
+
+  const isRecommendationQuestion = (message) => {
+    const text = normalizeText(message);
+
+    return (
+      /recommend/i.test(text) ||
+      /suggest/i.test(text) ||
+      /what.*should.*i.*buy/i.test(text) ||
+      /what.*should.*i.*get/i.test(text) ||
+      /what.*do.*you.*recommend/i.test(text) ||
+      /best.*for/i.test(text) ||
+      /good.*for/i.test(text) ||
+      /healthy/i.test(text) ||
+      /recommend.*food/i.test(text) ||
+      /suggest.*food/i.test(text) ||
+      /recommend.*grocery/i.test(text) ||
+      /suggest.*grocery/i.test(text) ||
+      /পরামর্শ/i.test(message) ||
+      /কি কিনব/i.test(message) ||
+      /কী কিনব/i.test(message)
     );
   };
 
@@ -663,6 +737,7 @@ function aiRoutes(client) {
   // =========================================================
   // MONEY / BUDGET
   // =========================================================
+
   const extractMoney = (message) => {
     if (!message) {
       return null;
@@ -670,22 +745,15 @@ function aiRoutes(client) {
 
     const text = String(message).toLowerCase();
 
-    // Only treat a number as money when it is explicitly
-    // connected to a currency or a clear budget phrase.
     const patterns = [
-      // ৳500 / ₹500 / Rs.500
       /(?:৳|rs\.?|₹)\s*(\d+(?:\.\d+)?)/i,
 
-      // 500 taka / 500 tk / 500 bdt
       /(\d+(?:\.\d+)?)\s*(?:taka|tk|bdt|টাকা)/i,
 
-      // budget 500 / budget is 500 / budget of 500
       /(?:budget)\s*(?:is|of|:)?\s*(?:৳|rs\.?|₹)?\s*(\d+(?:\.\d+)?)/i,
 
-      // within 500 / under 500 / within ৳500 / under ৳500
       /(?:within|under)\s*(?:৳|rs\.?|₹)?\s*(\d+(?:\.\d+)?)/i,
 
-      // have 500 taka / have ৳500
       /(?:have|has)\s*(?:৳|rs\.?|₹)?\s*(\d+(?:\.\d+)?)\s*(?:taka|tk|bdt|টাকা)?/i,
     ];
 
@@ -702,8 +770,6 @@ function aiRoutes(client) {
         Number.isFinite(amount) &&
         amount > 0
       ) {
-        // The "have 500" pattern is only valid if the
-        // number is explicitly followed by a currency.
         if (
           /(?:have|has)/i.test(pattern.source) &&
           !/(?:৳|rs\.?|₹|\btaka\b|\btk\b|\bbdt\b|টাকা)/i.test(
@@ -1014,6 +1080,10 @@ The assistant can help with:
 - Budget shopping
 - Meal-based suggestions
 - Grocery planning
+- Healthy food suggestions
+- Family meal planning
+- Cooking ingredient suggestions
+- Quantity planning
 
 IMPORTANT:
 
@@ -1031,6 +1101,7 @@ The assistant can create:
 - Family grocery lists
 - Budget grocery lists
 - Meal-based grocery lists
+- Healthy grocery lists
 
 For GreenBasket-specific recommendations, use verified
 products only.
@@ -1044,6 +1115,11 @@ Use actual GreenBasket prices.
 
 Never exceed the requested budget.
 
+When a budget is combined with a meal or grocery
+planning request, optimize the recommendation around
+the customer's actual goal instead of generating a
+generic cheapest-products list.
+
 MEAL PLANNING:
 
 The assistant can help with:
@@ -1053,9 +1129,21 @@ The assistant can help with:
 - Dinner
 - Healthy meals
 - Affordable meals
+- Family meals
 - Weekly meal plans
 - Monthly meal plans
 - Cooking ingredient suggestions
+- Recipe ingredient planning
+
+The assistant should consider:
+
+- Number of people
+- Meal type
+- Budget
+- Health preference
+- Food preference
+- Requested ingredients
+- Available GreenBasket products
 
 QUANTITY:
 
@@ -1227,6 +1315,19 @@ Be friendly, professional, concise, helpful and natural.
           .toArray();
 
       // =======================================================
+      // INTENT FLAGS
+      // =======================================================
+
+      const mealQuestion =
+        isMealQuestion(userMessage);
+
+      const groceryListQuestion =
+        isGroceryListQuestion(userMessage);
+
+      const recommendationQuestion =
+        isRecommendationQuestion(userMessage);
+
+      // =======================================================
       // 1. REMAINING BUDGET
       // =======================================================
 
@@ -1276,9 +1377,10 @@ Be friendly, professional, concise, helpful and natural.
           remainingProducts
             .map(
               (product) =>
-                `• ${product.name} — ৳${product.price}${product.unit !== "N/A"
-                  ? ` / ${product.unit}`
-                  : ""
+                `• ${product.name} — ৳${product.price}${
+                  product.unit !== "N/A"
+                    ? ` / ${product.unit}`
+                    : ""
                 }`
             )
             .join("\n");
@@ -1301,10 +1403,40 @@ Be friendly, professional, concise, helpful and natural.
           lowerMessage
         );
 
+      /*
+       * IMPORTANT:
+       *
+       * A plain budget question should still use the
+       * deterministic budget planner.
+       *
+       * But if the customer combines the budget with:
+       * - meal planning
+       * - healthy food
+       * - grocery list
+       * - recommendation
+       *
+       * then Gemini must understand the complete goal.
+       *
+       * Example:
+       *
+       * "I have 1000 taka. What groceries can I buy?"
+       * -> deterministic budget planner
+       *
+       * "Suggest a healthy dinner for 4 people under
+       * 1000 taka."
+       * -> Gemini meal planning
+       *
+       * "Give me a healthy grocery list under 1000 taka."
+       * -> Gemini grocery planning
+       */
+
       const isBudgetQuestion =
         budget !== null &&
         budget > 0 &&
-        hasExplicitBudgetTerm;
+        hasExplicitBudgetTerm &&
+        !mealQuestion &&
+        !groceryListQuestion &&
+        !recommendationQuestion;
 
       if (isBudgetQuestion) {
         const budgetPlan =
@@ -1328,9 +1460,10 @@ Be friendly, professional, concise, helpful and natural.
           budgetPlan.selectedProducts
             .map(
               (product) =>
-                `• ${product.name} — ৳${product.price}${product.unit !== "N/A"
-                  ? ` / ${product.unit}`
-                  : ""
+                `• ${product.name} — ৳${product.price}${
+                  product.unit !== "N/A"
+                    ? ` / ${product.unit}`
+                    : ""
                 }`
             )
             .join("\n");
@@ -1356,8 +1489,21 @@ These products are based on currently available GreenBasket inventory and verifi
       // 3. CATEGORY QUESTIONS
       // =======================================================
 
+      /*
+       * Do not intercept category questions when the user is
+       * asking for a recommendation/meal.
+       *
+       * Example:
+       * "Which vegetables do you recommend for a healthy dinner?"
+       *
+       * This should go to Gemini instead of simply listing
+       * vegetables.
+       */
+
       if (
-        isCategoryQuestion(userMessage)
+        isCategoryQuestion(userMessage) &&
+        !mealQuestion &&
+        !recommendationQuestion
       ) {
         const categoryKey =
           detectCategory(
@@ -1377,16 +1523,31 @@ These products are based on currently available GreenBasket inventory and verifi
           });
         }
       }
+
+      // =======================================================
+      // QUANTITY QUESTION
+      // =======================================================
+
       const isQuantityQuestion = (message) => {
         const text = normalizeText(message);
 
         return (
-          /how much.*(should i|do i need|need to|buy|need)/i.test(text) ||
-          /how many.*(should i|do i need|need to|buy|need)/i.test(text) ||
+          /how much.*(should i|do i need|need to|buy|need)/i.test(
+            text
+          ) ||
+          /how many.*(should i|do i need|need to|buy|need)/i.test(
+            text
+          ) ||
           /(family|people|person|members|জন|পরিবার).*(week|month|দিন|সপ্তাহ|মাস)/i.test(
             text
           ) ||
           /(week|weekly|month|monthly|সপ্তাহ|মাস).*(family|people|person|members|জন|পরিবার)/i.test(
+            text
+          ) ||
+          /(family|people|person|members|জন|পরিবার).*(kg|gram|grams|liter|litre|piece|pieces|pack)/i.test(
+            text
+          ) ||
+          /(kg|gram|grams|liter|litre|piece|pieces|pack).*(family|people|person|members|জন|পরিবার)/i.test(
             text
           )
         );
@@ -1396,9 +1557,17 @@ These products are based on currently available GreenBasket inventory and verifi
       // 4. PRODUCT / ALTERNATIVE QUESTIONS
       // =======================================================
 
+      /*
+       * Meal/recommendation questions should reach Gemini
+       * even if they contain words like "price", "available",
+       * "how much" or product names.
+       */
+
       if (
         isProductQuestion(userMessage) &&
-        !isQuantityQuestion(userMessage)
+        !isQuantityQuestion(userMessage) &&
+        !mealQuestion &&
+        !recommendationQuestion
       ) {
         const productMatches =
           findProductMatches(
@@ -1433,9 +1602,10 @@ These products are based on currently available GreenBasket inventory and verifi
               alternatives
                 .map(
                   (product) =>
-                    `• ${product.name} — ৳${product.price}${product.unit !== "N/A"
-                      ? ` / ${product.unit}`
-                      : ""
+                    `• ${product.name} — ৳${product.price}${
+                      product.unit !== "N/A"
+                        ? ` / ${product.unit}`
+                        : ""
                     }`
                 )
                 .join("\n");
@@ -1518,8 +1688,10 @@ These products are based on currently available GreenBasket inventory and verifi
 You are GreenBasket AI, the official smart grocery
 assistant for GreenBasket.
 
-You must answer the customer's actual question.
-Do not assume every question is a product lookup.
+Your most important job is to understand the customer's
+actual intent before answering.
+
+Do NOT treat every message as a simple product lookup.
 
 ==================================================
 PREVIOUS CONVERSATION
@@ -1570,174 +1742,363 @@ GREENBASKET KNOWLEDGE
 ${greenBasketKnowledge}
 
 ==================================================
-IMPORTANT RESPONSE RULES
+STEP 1 — UNDERSTAND CUSTOMER INTENT
 ==================================================
 
-1. UNDERSTAND THE QUESTION FIRST
+First understand what the customer is actually asking.
 
-Determine whether the customer wants:
+Possible intents include:
 
-- A specific product
-- A category
-- An alternative
-- A grocery list
-- A meal suggestion
-- A quantity recommendation
-- A budget plan
-- A cart explanation
-- A payment explanation
-- An order explanation
+- Specific product lookup
+- Product availability
+- Product price
+- Product stock
+- Category discovery
+- Product alternative
+- Grocery list
+- Weekly grocery planning
+- Monthly grocery planning
+- Family grocery planning
+- Meal planning
+- Breakfast planning
+- Lunch planning
+- Dinner planning
+- Healthy food recommendation
+- Budget shopping
+- Budget meal planning
+- Quantity recommendation
+- Recipe/ingredient planning
+- Cart help
+- Checkout help
+- Payment information
+- Order guidance
 - General grocery advice
-- Something else
 
-Do not answer every question as:
-"I couldn't find that product."
+A single question may contain multiple intents.
+
+Example:
+
+"Suggest a healthy dinner for 4 people under 1000 taka."
+
+This contains:
+
+- meal planning
+- healthy preference
+- dinner
+- 4 people
+- budget of ৳1000
+
+You MUST consider all of these together.
 
 ==================================================
-CATEGORY QUESTIONS
+STEP 2 — MEAL PLANNING
+==================================================
+
+When the customer asks for a meal, dinner, lunch,
+breakfast, recipe or food recommendation:
+
+DO NOT give a generic grocery list.
+
+Instead:
+
+1. Understand the meal.
+2. Understand number of people if provided.
+3. Understand budget if provided.
+4. Understand health/diet preference if provided.
+5. Choose a practical meal or meals.
+6. Identify required ingredients.
+7. Match ingredients to verified GreenBasket products
+   whenever possible.
+8. Calculate the estimated cost using actual verified
+   GreenBasket prices.
+9. Never exceed the requested budget.
+10. Clearly identify estimated quantities.
+
+Example request:
+
+"Suggest a healthy dinner for 4 people under 1000 taka."
+
+A useful response should contain:
+
+🍽️ Suggested Dinner
+
+A practical healthy meal suitable for 4 people.
+
+🛒 Ingredients
+
+• Verified GreenBasket product
+• Estimated quantity
+• Verified price/unit
+
+💰 Estimated total
+
+Show the calculation.
+
+💵 Remaining budget
+
+Show the remaining amount.
+
+If an ingredient needed for the meal is not available
+in the verified catalogue, say that clearly.
+
+DO NOT invent a GreenBasket product or price.
+
+==================================================
+STEP 3 — HEALTHY FOOD QUESTIONS
+==================================================
 
 If the customer asks:
+
+- "What healthy food do you recommend?"
+- "Suggest healthy groceries."
+- "What should I eat for dinner?"
+- "I want healthy food."
+
+Do NOT return a generic budget plan.
+
+Give useful food recommendations.
+
+If GreenBasket products are recommended, only use products
+from the verified catalogue.
+
+If the customer does not specify a budget, DO NOT invent
+one.
+
+==================================================
+STEP 4 — FAMILY / PEOPLE COUNT
+==================================================
+
+Pay attention to phrases such as:
+
+- for 2 people
+- for 4 people
+- for 5 persons
+- family of 4
+- family of 6
+- 3 members
+- 2 জন
+- ৪ জন
+- ৫ জনের পরিবার
+
+Use this information when estimating quantities.
+
+If the number of people is not provided, do not invent
+one.
+
+==================================================
+STEP 5 — BUDGET + MEAL
+==================================================
+
+If the customer gives both a meal request and a budget:
+
+Example:
+
+"Healthy dinner for 4 under 1000 taka."
+
+The budget is a HARD LIMIT.
+
+Rules:
+
+- Total must not exceed ৳1000.
+- Use verified product prices.
+- Calculate quantities carefully.
+- Prefer practical combinations.
+- Do not simply choose the cheapest unrelated products.
+- The recommended products should actually make sense
+  for the requested meal.
+- Show the estimated total.
+- Show remaining budget.
+
+If the exact meal cannot be created within the budget,
+say so and suggest a cheaper alternative meal using
+verified products.
+
+==================================================
+STEP 6 — BUDGET + GROCERY LIST
+==================================================
+
+If the customer asks:
+
+"I have 1000 taka. Suggest a healthy grocery list."
+
+Treat this as:
+
+- budget planning
+- grocery planning
+- health preference
+
+Do NOT simply return the generic cheapest-products list.
+
+Choose products that make sense for the customer's goal.
+
+==================================================
+STEP 7 — GROCERY LIST
+==================================================
+
+For grocery list requests, consider:
+
+- requested time period
+- family size
+- meal purpose
+- budget
+- health preference
+- product categories
+
+Possible lists:
+
+- Daily grocery list
+- Weekly grocery list
+- Monthly grocery list
+- Family grocery list
+- Healthy grocery list
+- Budget grocery list
+- Meal-based grocery list
+
+When recommending GreenBasket products, use verified
+catalogue data.
+
+==================================================
+STEP 8 — QUANTITY QUESTIONS
+==================================================
+
+For questions like:
+
+"How much rice do I need for a family of 4?"
+
+Give a reasonable general estimate.
+
+For example:
+
+For 4 people for one week, approximately 4–6 kg of
+rice may be reasonable depending on how often rice
+is eaten.
+
+If a GreenBasket product is mentioned, use its verified
+unit and price.
+
+Do not claim an unavailable package size.
+
+==================================================
+STEP 9 — PRODUCT QUESTIONS
+==================================================
+
+If the customer asks about a specific product:
+
+- Check the verified catalogue.
+- Give actual name.
+- Give actual price.
+- Give actual stock.
+- Give actual unit.
+- Give actual store if available.
+
+Never invent information.
+
+==================================================
+STEP 10 — ALTERNATIVES
+==================================================
+
+If a requested product is unavailable:
+
+1. Say it is unavailable.
+2. Identify its category.
+3. Suggest similar available products.
+4. Use only verified products.
+5. Do not invent alternatives.
+
+==================================================
+STEP 11 — CATEGORY QUESTIONS
+==================================================
+
+For:
 
 "What fruits do you have?"
 
 "Which vegetables are available?"
 
-"Do you have any meat?"
+"Do you have meat?"
 
-Use the verified product catalogue and list actual
-available products from that category.
-
-==================================================
-ALTERNATIVES
-
-If a requested product is unavailable:
-
-1. Clearly say it is not currently available.
-2. Identify its likely category from the request.
-3. Suggest available products from the same or closely
-   related category.
-4. Use only verified catalogue products.
-5. Never invent an alternative.
+Use actual available products from the catalogue.
 
 ==================================================
-MEAL QUESTIONS
+STEP 12 — BUDGET WITHOUT MEAL INTENT
+==================================================
 
-If the customer asks:
+For a simple request such as:
 
-"What groceries do I need for chicken curry?"
+"I have 1000 taka. What groceries can I buy?"
 
-Give practical ingredients and quantities.
+Create a practical grocery plan.
 
-If recommending GreenBasket products, use verified
-catalogue products.
+Rules:
 
-Example format:
-
-🍗 Chicken Curry Shopping List
-
-• Chicken — estimated 1 kg
-• Onion — estimated 500 g
-• Tomato — estimated 250 g
-• Cooking oil — estimated 250 ml
-
-Clearly label quantities as estimates.
+- Never exceed the budget.
+- Use actual prices.
+- Calculate total.
+- Show remaining budget.
 
 ==================================================
-QUANTITY QUESTIONS
-
-If the customer asks:
-
-"How much rice should I buy for a family of 4?"
-
-Give a reasonable general estimate.
-
-Do NOT invent a budget.
-
-For example:
-
-For 4 people for one week, approximately 4–6 kg of
-rice may be reasonable depending on how often rice is
-eaten.
-
-If GreenBasket products are mentioned, use verified
-product units.
-
+STEP 13 — CART
 ==================================================
-BUDGET
-
-If the customer gives a budget:
-
-- Never exceed it.
-- Use actual GreenBasket prices.
-- Calculate totals correctly.
-- Show remaining amount.
-
-If NO budget is given, never invent one.
-
-==================================================
-GROCERY LIST
-
-Create useful grocery lists for:
-
-- Daily
-- Weekly
-- Monthly
-- Family
-- Meal-based
-- Budget-based shopping
-
-Use actual GreenBasket products when product
-availability is claimed.
-
-==================================================
-CART
 
 You may explain:
 
-- How to add products to cart
-- How to change quantity
-- How to remove products
-- How checkout works
-- How subtotal and total work
-- How coupons/discounts affect checkout
+- Add to cart
+- Remove from cart
+- Change quantity
+- Checkout
+- Coupon
+- Discount
+- Subtotal
+- Total
 
-You DO NOT have access to the customer's live cart
-unless cart data is explicitly supplied.
+But you DO NOT have live cart access unless the cart
+data is explicitly provided.
 
-Never invent their cart items, quantities or total.
+Never invent:
+
+- Cart items
+- Cart quantities
+- Cart total
 
 ==================================================
-PAYMENT
+STEP 14 — PAYMENT
+==================================================
 
 GreenBasket supports:
 
 - Cash on Delivery
 - Stripe online payment
 
-Never invent payment records or transaction IDs.
+Never invent:
+
+- Transaction ID
+- Payment status
+- Payment record
 
 ==================================================
-ORDERS
+STEP 15 — ORDERS
+==================================================
 
-The AI does not directly access personal orders.
+The AI does not directly access personal order records.
 
 Never invent:
 
-- Order IDs
-- Payment status
+- Order ID
+- Order status
 - Delivery status
-- Transaction IDs
+- Transaction ID
 - Delivery address
+- Personal order history
 
-For actual order information, tell the customer:
+For actual order details:
 
 GreenBasket -> My Orders -> Order Details
 
 ==================================================
-GENERAL QUESTIONS
+STEP 16 — GENERAL GROCERY QUESTIONS
+==================================================
 
-For general grocery questions, answer normally and
-helpfully.
+For general questions, answer directly.
 
 Examples:
 
@@ -1747,64 +2108,134 @@ Examples:
 
 "What is a healthy breakfast?"
 
-Answer the question directly.
+Do not unnecessarily mention products if the customer
+is asking a general knowledge question.
 
 ==================================================
-LANGUAGE
+STEP 17 — LANGUAGE UNDERSTANDING
+==================================================
 
 Understand:
 
 - English
 - Bangla
 - Banglish
-- Mixed language
+- Mixed Bangla-English
 - Common spelling mistakes
+- Informal wording
+
+Examples:
+
+"healthy dinner chai"
+
+"4 jon er jonno dinner"
+
+"1000 takar moddhe"
+
+"ki ki kinte pari"
+
+"bazarer list dao"
+
+Understand the intended meaning.
 
 Reply naturally in the customer's language.
 
 ==================================================
-TRUTHFULNESS
+STEP 18 — VERIFIED CATALOGUE IS THE SOURCE OF TRUTH
+==================================================
 
-Never invent:
+The verified product data above is the only source of
+truth for GreenBasket-specific:
 
 - Product names
 - Prices
 - Stock
-- Discounts
+- Units
+- Categories
 - Stores
-- Order data
-- Payment data
+- Discounts
 
-If GreenBasket-specific information cannot be verified,
-say so clearly.
+Never invent catalogue information.
 
-==================================================
-STYLE
-
-Be:
-
-- Professional
-- Friendly
-- Specific
-- Concise
-- Helpful
-
-Use bullets and headings when useful.
-
-Do not respond with a generic refusal when you can
-actually answer the customer's question.
+If a requested product is not present, say so.
 
 ==================================================
-FINAL CHECK
+STEP 19 — PRICE CALCULATION
+==================================================
 
-Before answering:
+When calculating a recommendation:
 
-- Did I understand the question?
-- Am I answering the actual question?
-- Did I invent GreenBasket data?
-- Did I invent a budget?
-- Did I invent personal order/cart data?
-- If recommending products, are they verified?
+Example:
+
+Product A = ৳100
+Product B = ৳150
+Product C = ৳200
+
+Total = ৳450
+
+Always calculate correctly.
+
+If the customer provides a budget:
+
+Total <= Budget
+
+Never exceed the budget.
+
+==================================================
+STEP 20 — ESTIMATED QUANTITIES
+==================================================
+
+For meal planning, quantities may be estimated.
+
+Examples:
+
+- approximately 500 g
+- approximately 1 kg
+- approximately 250 ml
+- approximately 4 pieces
+
+Clearly say that the quantity is an estimate.
+
+Do NOT claim that GreenBasket sells an exact package
+size unless that package/unit is verified.
+
+==================================================
+STEP 21 — DO NOT OVER-ANSWER
+==================================================
+
+Answer the customer's actual question.
+
+Use:
+
+- headings
+- bullets
+- short explanations
+- calculations
+
+when helpful.
+
+Do not give unnecessary long explanations.
+
+==================================================
+STEP 22 — FINAL SAFETY CHECK
+==================================================
+
+Before sending the answer, verify:
+
+1. Did I understand the actual intent?
+2. Did I consider all constraints?
+3. Did I consider the number of people?
+4. Did I consider the meal type?
+5. Did I consider health/diet preference?
+6. Did I consider the budget?
+7. Did I stay within the budget?
+8. Are GreenBasket products actually verified?
+9. Are prices actually verified?
+10. Did I avoid inventing stock?
+11. Did I avoid inventing order/cart/payment data?
+12. Did I answer the customer's actual question?
+
+Now provide the best helpful answer.
 `;
 
       // =======================================================
@@ -1905,7 +2336,7 @@ Before answering:
 
         return res.status(200).json({
           reply:
-            "I'm here to help with GreenBasket products, categories, prices, availability, alternatives, grocery lists, meal planning, quantities, budgets, cart, checkout and payments. Please tell me what you need, and I'll help you.",
+            "I'm here to help with GreenBasket products, categories, prices, availability, alternatives, grocery lists, meal planning, quantities, budgets, healthy food recommendations, cart, checkout and payments. Please tell me what you need, and I'll help you.",
         });
       }
 
