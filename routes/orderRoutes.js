@@ -45,10 +45,6 @@ function orderRoutes(client) {
         const storeId =
           req.storeId.toString();
 
-        // =================================================
-        // PRODUCT STATISTICS
-        // =================================================
-
         const products =
           await productsCollection
             .find({
@@ -84,10 +80,6 @@ function orderRoutes(client) {
               Number(product.stock || 0) <= 0
           ).length;
 
-        // =================================================
-        // ORDER STATISTICS
-        // =================================================
-
         const orders =
           await ordersCollection
             .find({
@@ -112,11 +104,6 @@ function orderRoutes(client) {
             (order) =>
               order.status === "Delivered"
           ).length;
-
-        // =================================================
-        // STORE SALES
-        // Only Delivered orders are counted as sales.
-        // =================================================
 
         const totalSales =
           orders.reduce(
@@ -245,6 +232,199 @@ function orderRoutes(client) {
   );
 
   // =====================================================
+  // MARK COD ORDER AS PAID
+  // =====================================================
+
+  router.patch(
+    "/manager/:orderId/payment",
+    verifyToken,
+    getStoreForManager(client),
+    async (req, res) => {
+      try {
+        const {
+          orderId,
+        } = req.params;
+
+        console.log(
+          "COD PAYMENT REQUEST:",
+          orderId
+        );
+
+        // Validate order ID
+        if (
+          !ObjectId.isValid(orderId)
+        ) {
+          return res.status(400).json({
+            message:
+              "Invalid order ID",
+          });
+        }
+
+        const database =
+          client.db("greenbasket");
+
+        const ordersCollection =
+          database.collection("orders");
+
+        const storeId =
+          req.storeId.toString();
+
+        // Find order belonging to manager's store
+        const order =
+          await ordersCollection.findOne({
+            _id:
+              new ObjectId(orderId),
+
+            "items.storeId":
+              storeId,
+          });
+
+        if (!order) {
+          return res.status(404).json({
+            message:
+              "Order not found for your assigned store",
+          });
+        }
+
+        // =================================================
+        // COD ORDERS ONLY
+        // =================================================
+
+        const paymentMethod =
+          String(
+            order.paymentMethod || ""
+          ).toLowerCase();
+
+        if (
+          paymentMethod !== "cod"
+        ) {
+          return res.status(400).json({
+            message:
+              "Only Cash on Delivery orders can be marked as paid manually",
+          });
+        }
+
+        // =================================================
+        // ORDER MUST BE DELIVERED
+        // =================================================
+
+        if (
+          order.status !== "Delivered"
+        ) {
+          return res.status(400).json({
+            message:
+              "COD payment can only be marked as paid after the order is delivered",
+          });
+        }
+
+        // =================================================
+        // PREVENT DUPLICATE PAYMENT
+        // =================================================
+
+        const currentPaymentStatus =
+          String(
+            order.paymentStatus || ""
+          ).toLowerCase();
+
+        if (
+          currentPaymentStatus === "paid"
+        ) {
+          return res.status(400).json({
+            message:
+              "This order is already marked as paid",
+          });
+        }
+
+        // =================================================
+        // PAYMENT DETAILS
+        // =================================================
+
+        const paidAt =
+          new Date();
+
+        const paymentReference =
+          `COD-${order._id
+            .toString()
+            .slice(-8)
+            .toUpperCase()}`;
+
+        // =================================================
+        // UPDATE PAYMENT
+        // =================================================
+
+        const result =
+          await ordersCollection.updateOne(
+            {
+              _id:
+                new ObjectId(orderId),
+
+              "items.storeId":
+                storeId,
+
+              paymentMethod:
+                "cod",
+
+              paymentStatus: {
+                $ne: "Paid",
+              },
+            },
+            {
+              $set: {
+                paymentStatus:
+                  "Paid",
+
+                paidAt,
+
+                transactionId:
+                  paymentReference,
+
+                updatedAt:
+                  paidAt,
+              },
+            }
+          );
+
+        if (
+          result.modifiedCount === 0
+        ) {
+          return res.status(400).json({
+            message:
+              "COD payment status was not changed",
+          });
+        }
+
+        console.log(
+          "COD PAYMENT MARKED AS PAID:",
+          paymentReference
+        );
+
+        return res.status(200).json({
+          message:
+            "COD payment marked as paid successfully",
+
+          paymentStatus:
+            "Paid",
+
+          transactionId:
+            paymentReference,
+
+          paidAt,
+        });
+      } catch (error) {
+        console.error(
+          "Mark COD payment as paid error:",
+          error
+        );
+
+        return res.status(500).json({
+          message:
+            "Failed to mark COD payment as paid",
+        });
+      }
+    }
+  );
+
+  // =====================================================
   // UPDATE MANAGER ORDER STATUS
   // =====================================================
 
@@ -302,9 +482,9 @@ function orderRoutes(client) {
 
         const order =
           await ordersCollection.findOne({
-            _id: new ObjectId(
-              orderId
-            ),
+            _id:
+              new ObjectId(orderId),
+
             "items.storeId":
               storeId,
           });
@@ -318,10 +498,6 @@ function orderRoutes(client) {
 
         const currentStatus =
           order.status;
-
-        // =================================================
-        // VALID STATUS TRANSITIONS
-        // =================================================
 
         const validTransitions = {
           pending: [
@@ -365,15 +541,16 @@ function orderRoutes(client) {
         const result =
           await ordersCollection.updateOne(
             {
-              _id: new ObjectId(
-                orderId
-              ),
+              _id:
+                new ObjectId(orderId),
+
               "items.storeId":
                 storeId,
             },
             {
               $set: {
                 status,
+
                 updatedAt:
                   new Date(),
               },
@@ -381,8 +558,7 @@ function orderRoutes(client) {
           );
 
         if (
-          result.modifiedCount ===
-          0
+          result.modifiedCount === 0
         ) {
           return res.status(400).json({
             message:
@@ -393,6 +569,7 @@ function orderRoutes(client) {
         res.status(200).json({
           message:
             "Order status updated successfully",
+
           status,
         });
       } catch (error) {
@@ -495,7 +672,8 @@ function orderRoutes(client) {
               );
 
             return {
-              _id: order._id,
+              _id:
+                order._id,
 
               orderId:
                 order._id.toString(),
@@ -532,7 +710,7 @@ function orderRoutes(client) {
               paymentStatus:
                 String(
                   order.paymentStatus ||
-                  "unpaid"
+                    "unpaid"
                 ).toLowerCase(),
 
               orderStatus:
@@ -651,10 +829,6 @@ function orderRoutes(client) {
             })
             .toArray();
 
-        // =================================================
-        // GET PRODUCT IDS FROM ORDER ITEMS
-        // =================================================
-
         const productIds = [
           ...new Set(
             orders
@@ -673,10 +847,6 @@ function orderRoutes(client) {
               )
           ),
         ];
-
-        // =================================================
-        // FETCH PRODUCTS
-        // =================================================
 
         const products =
           productIds.length > 0
@@ -698,10 +868,6 @@ function orderRoutes(client) {
                 .toArray()
             : [];
 
-        // =================================================
-        // CREATE PRODUCT MAP
-        // =================================================
-
         const productMap =
           new Map(
             products.map(
@@ -711,10 +877,6 @@ function orderRoutes(client) {
               ]
             )
           );
-
-        // =================================================
-        // ADD PRODUCT IMAGE TO ORDER ITEMS
-        // =================================================
 
         const enrichedOrders =
           orders.map(
@@ -806,9 +968,9 @@ function orderRoutes(client) {
 
         const order =
           await ordersCollection.findOne({
-            _id: new ObjectId(
-              orderId
-            ),
+            _id:
+              new ObjectId(orderId),
+
             userId:
               req.user.userId,
           });
@@ -832,9 +994,9 @@ function orderRoutes(client) {
 
         await ordersCollection.updateOne(
           {
-            _id: new ObjectId(
-              orderId
-            ),
+            _id:
+              new ObjectId(orderId),
+
             userId:
               req.user.userId,
           },
@@ -842,6 +1004,7 @@ function orderRoutes(client) {
             $set: {
               status:
                 "cancelled",
+
               updatedAt:
                 new Date(),
             },
@@ -867,7 +1030,7 @@ function orderRoutes(client) {
   );
 
   // =====================================================
-  // CREATE ORDER
+  // CREATE ORDER - SECURE VERSION
   // =====================================================
 
   router.post(
@@ -877,11 +1040,6 @@ function orderRoutes(client) {
       try {
         console.log(
           "CREATE ORDER REQUEST"
-        );
-
-        console.log(
-          "Authenticated user:",
-          req.user
         );
 
         const order =
@@ -896,6 +1054,10 @@ function orderRoutes(client) {
               "Authenticated user ID is missing",
           });
         }
+
+        // =================================================
+        // BASIC VALIDATION
+        // =================================================
 
         if (
           !order.items ||
@@ -919,10 +1081,6 @@ function orderRoutes(client) {
               "Complete delivery address is required",
           });
         }
-
-        // =================================================
-        // PAYMENT METHOD VALIDATION
-        // =================================================
 
         const allowedPaymentMethods = [
           "cod",
@@ -948,32 +1106,449 @@ function orderRoutes(client) {
         const database =
           client.db("greenbasket");
 
+        const productsCollection =
+          database.collection("products");
+
         const ordersCollection =
           database.collection("orders");
 
+        const couponsCollection =
+          database.collection("coupons");
+
+        // =================================================
+        // PRODUCT IDS & QUANTITIES
+        // =================================================
+
+        const requestedItems =
+          order.items.map((item) => ({
+            productId: String(
+              item.productId || ""
+            ),
+            quantity: Number(
+              item.quantity || 0
+            ),
+          }));
+
+        for (const item of requestedItems) {
+          if (
+            !ObjectId.isValid(
+              item.productId
+            )
+          ) {
+            return res.status(400).json({
+              message:
+                "Invalid product ID in order",
+            });
+          }
+
+          if (
+            !Number.isInteger(
+              item.quantity
+            ) ||
+            item.quantity <= 0
+          ) {
+            return res.status(400).json({
+              message:
+                "Product quantity must be a positive integer",
+            });
+          }
+        }
+
+        // =================================================
+        // FETCH REAL PRODUCTS
+        // =================================================
+
+        const productIds =
+          requestedItems.map(
+            (item) =>
+              new ObjectId(
+                item.productId
+              )
+          );
+
+        const products =
+          await productsCollection
+            .find({
+              _id: {
+                $in: productIds,
+              },
+            })
+            .toArray();
+
+        if (
+          products.length !==
+          requestedItems.length
+        ) {
+          return res.status(400).json({
+            message:
+              "One or more products are no longer available",
+          });
+        }
+
+        const productMap =
+          new Map(
+            products.map((product) => [
+              product._id.toString(),
+              product,
+            ])
+          );
+
+        // =================================================
+        // BUILD TRUSTED ORDER ITEMS
+        // =================================================
+
+        const trustedItems = [];
+
+        let originalTotal = 0;
+        let subtotal = 0;
+
+        for (const requestedItem of requestedItems) {
+          const product =
+            productMap.get(
+              requestedItem.productId
+            );
+
+          if (!product) {
+            return res.status(400).json({
+              message:
+                "Product not found",
+            });
+          }
+
+          const stock =
+            Number(product.stock || 0);
+
+          if (
+            stock < requestedItem.quantity
+          ) {
+            return res.status(400).json({
+              message:
+                `${product.name || "Product"} does not have enough stock`,
+            });
+          }
+
+          const originalPrice =
+            Number(product.price || 0);
+
+          const discountedPrice =
+            Number(
+              product.discountedPrice || 0
+            );
+
+          const finalPrice =
+            discountedPrice > 0 &&
+            discountedPrice < originalPrice
+              ? discountedPrice
+              : originalPrice;
+
+          if (finalPrice <= 0) {
+            return res.status(400).json({
+              message:
+                `${product.name || "Product"} has an invalid price`,
+            });
+          }
+
+          const quantity =
+            requestedItem.quantity;
+
+          originalTotal +=
+            originalPrice * quantity;
+
+          subtotal +=
+            finalPrice * quantity;
+
+          trustedItems.push({
+            productId:
+              product._id.toString(),
+
+            image:
+              product.image ||
+              product.imageUrl ||
+              null,
+
+            storeId:
+              product.storeId || null,
+
+            storeName:
+              product.storeName ||
+              "GreenBasket Store",
+
+            name:
+              product.name ||
+              "Product",
+
+            quantity,
+
+            price:
+              finalPrice,
+
+            originalPrice,
+
+            discountedPrice:
+              discountedPrice > 0 &&
+              discountedPrice < originalPrice
+                ? discountedPrice
+                : null,
+          });
+        }
+
+        // =================================================
+        // PRODUCT DISCOUNT
+        // =================================================
+
+        const productDiscount =
+          Math.max(
+            0,
+            originalTotal - subtotal
+          );
+
+        // =================================================
+        // COUPON VALIDATION
+        // =================================================
+
+        let couponCode = null;
+        let couponDiscount = 0;
+
+        if (
+          order.couponCode &&
+          String(
+            order.couponCode
+          ).trim()
+        ) {
+          couponCode =
+            String(
+              order.couponCode
+            )
+              .trim()
+              .toUpperCase();
+
+          const coupon =
+            await couponsCollection.findOne({
+              code: couponCode,
+            });
+
+          if (!coupon) {
+            return res.status(400).json({
+              message:
+                "Invalid coupon code",
+            });
+          }
+
+          if (!coupon.isActive) {
+            return res.status(400).json({
+              message:
+                "This coupon is currently inactive",
+            });
+          }
+
+          if (
+            coupon.expiresAt &&
+            new Date(
+              coupon.expiresAt
+            ) < new Date()
+          ) {
+            return res.status(400).json({
+              message:
+                "This coupon has expired",
+            });
+          }
+
+          const usageLimit =
+            Number(
+              coupon.usageLimit || 0
+            );
+
+          const usedCount =
+            Number(
+              coupon.usedCount || 0
+            );
+
+          if (
+            usageLimit > 0 &&
+            usedCount >= usageLimit
+          ) {
+            return res.status(400).json({
+              message:
+                "This coupon usage limit has been reached",
+            });
+          }
+
+          const minOrderAmount =
+            Number(
+              coupon.minOrderAmount || 0
+            );
+
+          if (
+            subtotal < minOrderAmount
+          ) {
+            return res.status(400).json({
+              message:
+                `Minimum order amount for this coupon is ৳${minOrderAmount}`,
+            });
+          }
+
+          const couponValue =
+            Number(
+              coupon.value || 0
+            );
+
+          if (
+            couponValue <= 0
+          ) {
+            return res.status(400).json({
+              message:
+                "Invalid coupon value",
+            });
+          }
+
+          if (
+            coupon.type ===
+            "percentage"
+          ) {
+            couponDiscount =
+              (subtotal *
+                couponValue) /
+              100;
+          } else if (
+            coupon.type === "fixed"
+          ) {
+            couponDiscount =
+              couponValue;
+          }
+
+          const maxDiscount =
+            Number(
+              coupon.maxDiscount || 0
+            );
+
+          if (
+            maxDiscount > 0 &&
+            couponDiscount >
+              maxDiscount
+          ) {
+            couponDiscount =
+              maxDiscount;
+          }
+
+          couponDiscount =
+            Math.min(
+              Math.max(
+                0,
+                couponDiscount
+              ),
+              subtotal
+            );
+
+          couponDiscount =
+            Math.round(
+              couponDiscount * 100
+            ) / 100;
+        }
+
+        // =================================================
+        // DELIVERY
+        // =================================================
+
+        const deliveryCharge =
+          trustedItems.length > 0
+            ? 60
+            : 0;
+
+        // =================================================
+        // FINAL TOTAL
+        // =================================================
+
+        const totalDiscount =
+          productDiscount +
+          couponDiscount;
+
+        const total =
+          Math.max(
+            0,
+            subtotal -
+              couponDiscount +
+              deliveryCharge
+          );
+
+        // =================================================
+        // RESERVE COUPON USAGE
+        // =================================================
+
+        if (couponCode) {
+          const couponUpdate =
+            await couponsCollection.updateOne(
+              {
+                code: couponCode,
+                isActive: true,
+                $or: [
+                  {
+                    usageLimit: {
+                      $exists: false,
+                    },
+                  },
+                  {
+                    usageLimit: 0,
+                  },
+                  {
+                    $expr: {
+                      $lt: [
+                        "$usedCount",
+                        "$usageLimit",
+                      ],
+                    },
+                  },
+                ],
+              },
+              {
+                $inc: {
+                  usedCount: 1,
+                },
+
+                $set: {
+                  updatedAt:
+                    new Date(),
+                },
+              }
+            );
+
+          if (
+            couponUpdate.modifiedCount ===
+            0
+          ) {
+            return res.status(400).json({
+              message:
+                "This coupon is no longer available",
+            });
+          }
+        }
+
+        // =================================================
+        // CREATE SECURE ORDER
+        // =================================================
+
+        const now =
+          new Date();
+
         const newOrder = {
           items:
-            order.items,
+            trustedItems,
 
-          subtotal:
-            Number(
-              order.subtotal || 0
-            ),
+          originalTotal,
+
+          subtotal,
+
+          productDiscount,
+
+          couponCode,
+
+          couponDiscount,
 
           discount:
-            Number(
-              order.discount || 0
-            ),
+            totalDiscount,
 
-          deliveryCharge:
-            Number(
-              order.deliveryCharge || 0
-            ),
+          deliveryCharge,
 
-          total:
-            Number(
-              order.total || 0
-            ),
+          total,
 
           deliveryAddress:
             order.deliveryAddress,
@@ -992,15 +1567,30 @@ function orderRoutes(client) {
             "unpaid",
 
           createdAt:
-            new Date(),
+            now,
 
           updatedAt:
-            new Date(),
+            now,
         };
 
         console.log(
-          "Saving order for user:",
-          newOrder.userId
+          "Saving secure order:",
+          {
+            userId:
+              newOrder.userId,
+
+            subtotal:
+              newOrder.subtotal,
+
+            couponCode:
+              newOrder.couponCode,
+
+            couponDiscount:
+              newOrder.couponDiscount,
+
+            total:
+              newOrder.total,
+          }
         );
 
         const result =
@@ -1013,12 +1603,24 @@ function orderRoutes(client) {
           result.insertedId.toString()
         );
 
-        res.status(201).json({
+        return res.status(201).json({
           message:
             "Order created successfully",
 
           orderId:
             result.insertedId,
+
+          subtotal,
+
+          productDiscount,
+
+          couponCode,
+
+          couponDiscount,
+
+          deliveryCharge,
+
+          total,
         });
       } catch (error) {
         console.error(
@@ -1026,13 +1628,17 @@ function orderRoutes(client) {
           error
         );
 
-        res.status(500).json({
+        return res.status(500).json({
           message:
             "Failed to create order",
         });
       }
     }
   );
+
+  // =====================================================
+  // RETURN ROUTER
+  // =====================================================
 
   return router;
 }

@@ -97,9 +97,7 @@ function aiRoutes(client) {
       .slice(-12)
       .map((item) => ({
         role: item.role,
-        content: item.content
-          .trim()
-          .slice(0, 2500),
+        content: item.content.trim().slice(0, 2500),
       }));
   };
 
@@ -259,14 +257,10 @@ function aiRoutes(client) {
           const matched = nameWords.some(
             (nameWord) =>
               nameWord === queryWord ||
-              (
-                queryWord.length >= 5 &&
+              (queryWord.length >= 5 &&
                 nameWord.length >= 5 &&
-                (
-                  nameWord.startsWith(queryWord) ||
-                  queryWord.startsWith(nameWord)
-                )
-              )
+                (nameWord.startsWith(queryWord) ||
+                  queryWord.startsWith(nameWord)))
           );
 
           if (matched) {
@@ -278,8 +272,7 @@ function aiRoutes(client) {
           ...new Set(matchedWords),
         ];
 
-        let score =
-          uniqueMatches.length;
+        let score = uniqueMatches.length;
 
         if (exactPhraseMatch) {
           score += 100;
@@ -292,21 +285,251 @@ function aiRoutes(client) {
           exactPhraseMatch,
         };
       })
-      .filter(
-        (item) => item.matchCount > 0
-      )
+      .filter((item) => item.matchCount > 0)
       .sort((a, b) => {
         if (
           b.exactPhraseMatch !==
           a.exactPhraseMatch
         ) {
-          return b.exactPhraseMatch
-            ? 1
-            : -1;
+          return b.exactPhraseMatch ? 1 : -1;
         }
 
         return b.score - a.score;
       });
+  };
+
+  // =========================================================
+  // CATEGORY / ALTERNATIVE MATCHING
+  // =========================================================
+
+  const categoryAliases = {
+    fruit: [
+      "fruit",
+      "fruits",
+      "ফল",
+      "fol",
+      "folfol",
+    ],
+    vegetable: [
+      "vegetable",
+      "vegetables",
+      "veggie",
+      "veggies",
+      "সবজি",
+      "shobji",
+      "sobji",
+    ],
+    meat: [
+      "meat",
+      "মাংস",
+      "mangsho",
+    ],
+    chicken: [
+      "chicken",
+      "মুরগি",
+      "murgi",
+    ],
+    fish: [
+      "fish",
+      "মাছ",
+      "mach",
+    ],
+    dairy: [
+      "dairy",
+      "milk",
+      "দুধ",
+      "dudh",
+    ],
+    bakery: [
+      "bakery",
+      "bread",
+      "বেকারি",
+      "রুটি",
+      "পাউরুটি",
+    ],
+    grocery: [
+      "grocery",
+      "groceries",
+      "গrocery",
+      "মুদি",
+      "bazar",
+      "bajar",
+      "বাজার",
+    ],
+  };
+
+  const detectCategory = (message, categories = []) => {
+    const text = normalizeText(message);
+
+    for (const [key, aliases] of Object.entries(
+      categoryAliases
+    )) {
+      if (
+        aliases.some((alias) =>
+          text.includes(normalizeText(alias))
+        )
+      ) {
+        return key;
+      }
+    }
+
+    const matchedDbCategory = categories.find(
+      (category) => {
+        const name = normalizeText(
+          category.name || ""
+        );
+
+        return (
+          name &&
+          text.includes(name)
+        );
+      }
+    );
+
+    return matchedDbCategory?.name || null;
+  };
+
+  const isCategoryQuestion = (message) => {
+    const text = normalizeText(message);
+
+    return (
+      /what.*(fruit|fruits|vegetable|vegetables|meat|fish|dairy|bakery)/i.test(
+        text
+      ) ||
+      /which.*(fruit|fruits|vegetable|vegetables|meat|fish|dairy|bakery)/i.test(
+        text
+      ) ||
+      /show.*(fruit|fruits|vegetable|vegetables|meat|fish|dairy|bakery)/i.test(
+        text
+      ) ||
+      /do you have.*(fruit|fruits|vegetable|vegetables|meat|fish|dairy|bakery)/i.test(
+        text
+      ) ||
+      /ফল|সবজি|মাংস|মাছ|দুধ/i.test(message)
+    );
+  };
+
+  const isAlternativeQuestion = (message) => {
+    const text = normalizeText(message);
+
+    return (
+      /if not/i.test(text) ||
+      /instead/i.test(text) ||
+      /alternative/i.test(text) ||
+      /another/i.test(text) ||
+      /similar/i.test(text) ||
+      /অন্য/i.test(message) ||
+      /বিকল্প/i.test(message) ||
+      /পরিবর্তে/i.test(message)
+    );
+  };
+
+  const getCategoryProducts = (
+    products,
+    categoryKey
+  ) => {
+    if (!categoryKey) {
+      return [];
+    }
+
+    const aliases =
+      categoryAliases[categoryKey] || [
+        categoryKey,
+      ];
+
+    return products.filter((product) => {
+      const productCategory =
+        normalizeText(product.category);
+
+      const productName =
+        normalizeText(product.name);
+
+      return aliases.some((alias) => {
+        const normalizedAlias =
+          normalizeText(alias);
+
+        return (
+          productCategory.includes(
+            normalizedAlias
+          ) ||
+          normalizedAlias.includes(
+            productCategory
+          ) ||
+          productName.includes(
+            normalizedAlias
+          )
+        );
+      });
+    });
+  };
+
+  const buildCategoryAnswer = (
+    products,
+    categoryKey
+  ) => {
+    const availableProducts =
+      getCategoryProducts(
+        products,
+        categoryKey
+      ).filter(
+        (product) => product.stock > 0
+      );
+
+    if (!availableProducts.length) {
+      return null;
+    }
+
+    const displayProducts =
+      availableProducts.slice(0, 10);
+
+    const title =
+      categoryKey === "fruit"
+        ? "🍎 Available Fruits"
+        : categoryKey === "vegetable"
+          ? "🥬 Available Vegetables"
+          : categoryKey === "meat"
+            ? "🥩 Available Meat"
+            : categoryKey === "chicken"
+              ? "🍗 Available Chicken Products"
+              : categoryKey === "fish"
+                ? "🐟 Available Fish"
+                : categoryKey === "dairy"
+                  ? "🥛 Available Dairy Products"
+                  : categoryKey === "bakery"
+                    ? "🍞 Available Bakery Products"
+                    : "🛒 Available Products";
+
+    const lines = displayProducts
+      .map(
+        (product) =>
+          `• ${product.name} — ৳${product.price}${product.unit !== "N/A"
+            ? ` / ${product.unit}`
+            : ""
+          } — ${product.stock} in stock`
+      )
+      .join("\n");
+
+    return `${title}\n\n${lines}\n\nThese products are based on the current GreenBasket catalogue.`;
+  };
+
+  const findAlternativeProducts = (
+    products,
+    userMessage
+  ) => {
+    const categoryKey = detectCategory(userMessage);
+
+    if (!categoryKey) {
+      return [];
+    }
+
+    return getCategoryProducts(
+      products,
+      categoryKey
+    )
+      .filter(
+        (product) => product.stock > 0
+      )
+      .slice(0, 5);
   };
 
   // =========================================================
@@ -438,9 +661,8 @@ function aiRoutes(client) {
   };
 
   // =========================================================
-  // MONEY / BUDGET EXTRACTION
+  // MONEY / BUDGET
   // =========================================================
-
   const extractMoney = (message) => {
     if (!message) {
       return null;
@@ -448,28 +670,50 @@ function aiRoutes(client) {
 
     const text = String(message).toLowerCase();
 
+    // Only treat a number as money when it is explicitly
+    // connected to a currency or a clear budget phrase.
     const patterns = [
-      /(?:budget|within|under|have|of|around)\s*(?:is|of)?\s*(?:৳|rs\.?|₹)?\s*(\d+(?:\.\d+)?)/i,
-
-      /(\d+(?:\.\d+)?)\s*(?:taka|tk|bdt|৳)/i,
-
+      // ৳500 / ₹500 / Rs.500
       /(?:৳|rs\.?|₹)\s*(\d+(?:\.\d+)?)/i,
 
-      /(\d+(?:\.\d+)?)\s*(?:টাকা)/i,
+      // 500 taka / 500 tk / 500 bdt
+      /(\d+(?:\.\d+)?)\s*(?:taka|tk|bdt|টাকা)/i,
+
+      // budget 500 / budget is 500 / budget of 500
+      /(?:budget)\s*(?:is|of|:)?\s*(?:৳|rs\.?|₹)?\s*(\d+(?:\.\d+)?)/i,
+
+      // within 500 / under 500 / within ৳500 / under ৳500
+      /(?:within|under)\s*(?:৳|rs\.?|₹)?\s*(\d+(?:\.\d+)?)/i,
+
+      // have 500 taka / have ৳500
+      /(?:have|has)\s*(?:৳|rs\.?|₹)?\s*(\d+(?:\.\d+)?)\s*(?:taka|tk|bdt|টাকা)?/i,
     ];
 
     for (const pattern of patterns) {
       const match = text.match(pattern);
 
-      if (match) {
-        const amount = Number(match[1]);
+      if (!match) {
+        continue;
+      }
 
+      const amount = Number(match[1]);
+
+      if (
+        Number.isFinite(amount) &&
+        amount > 0
+      ) {
+        // The "have 500" pattern is only valid if the
+        // number is explicitly followed by a currency.
         if (
-          Number.isFinite(amount) &&
-          amount > 0
+          /(?:have|has)/i.test(pattern.source) &&
+          !/(?:৳|rs\.?|₹|\btaka\b|\btk\b|\bbdt\b|টাকা)/i.test(
+            text
+          )
         ) {
-          return amount;
+          continue;
         }
+
+        return amount;
       }
     }
 
@@ -481,7 +725,7 @@ function aiRoutes(client) {
   };
 
   // =========================================================
-  // PREVIOUS BUDGET / REMAINING MONEY
+  // PREVIOUS BUDGET
   // =========================================================
 
   const extractPreviousRemainingBudget = (
@@ -509,9 +753,7 @@ function aiRoutes(client) {
 
       const patterns = [
         /remaining\s*(?:budget)?\s*[:\-]?\s*(?:৳|tk|taka|bdt)?\s*(-?\d+(?:\.\d+)?)/i,
-
         /বাকি\s*(?:টাকা|বাজেট)?\s*[:\-]?\s*(?:৳)?\s*(-?\d+(?:\.\d+)?)/i,
-
         /অবশিষ্ট\s*(?:টাকা|বাজেট)?\s*[:\-]?\s*(?:৳)?\s*(-?\d+(?:\.\d+)?)/i,
       ];
 
@@ -532,7 +774,7 @@ function aiRoutes(client) {
   };
 
   // =========================================================
-  // BUDGET PLAN BUILDER
+  // BUDGET PLAN
   // =========================================================
 
   const buildBudgetPlan = (
@@ -571,12 +813,6 @@ function aiRoutes(client) {
 
     const usedCategories = new Set();
 
-    // ---------------------------------------------------------
-    // First pass:
-    // Try to include different categories while NEVER
-    // exceeding the remaining budget.
-    // ---------------------------------------------------------
-
     for (const product of affordableProducts) {
       if (
         selectedProducts.length >= maxItems
@@ -605,11 +841,6 @@ function aiRoutes(client) {
         remainingBudget -= product.price;
       }
     }
-
-    // ---------------------------------------------------------
-    // Second pass:
-    // Fill remaining budget with affordable products.
-    // ---------------------------------------------------------
 
     for (const product of affordableProducts) {
       if (
@@ -654,7 +885,7 @@ function aiRoutes(client) {
   };
 
   // =========================================================
-  // PRODUCTS WITHIN REMAINING BUDGET
+  // PRODUCTS WITHIN BUDGET
   // =========================================================
 
   const getProductsWithinBudget = (
@@ -738,59 +969,59 @@ function aiRoutes(client) {
   const greenBasketKnowledge = `
 GreenBasket is a grocery ordering and delivery platform.
 
-==================================================
-CUSTOMER FEATURES
-==================================================
-
-Customers can:
+CUSTOMER FEATURES:
 
 - Browse grocery products
 - Search products
 - View product details
 - Add products to cart
-- Manage their cart
+- Manage cart
 - Checkout
-- Provide delivery information
+- Enter delivery information
 - Place orders
 - View order history
 - Track order status
-- Cancel a pending order
-- Use available payment methods
+- Cancel pending orders
+- Use payment methods
+- Use wishlist
+- Use coupons when available
 
-==================================================
-PRODUCT DISCOVERY
-==================================================
+CART:
 
-The AI assistant can help customers with:
+Customers can add products to the cart, increase or
+decrease quantities, remove products, view subtotal,
+apply available discounts/coupons and continue to
+checkout.
+
+The AI does not directly see the customer's live cart
+contents unless that information is explicitly provided
+to the AI request.
+
+Never invent the customer's cart items, quantities or
+cart total.
+
+PRODUCT DISCOVERY:
+
+The assistant can help with:
 
 - Product search
+- Category search
 - Product recommendations
 - Product alternatives
-- Product price information
+- Price information
 - Discount information
 - Stock information
 - Budget shopping
-- Meal-based product suggestions
+- Meal-based suggestions
 - Grocery planning
 
 IMPORTANT:
 
-Never invent GreenBasket products.
+Never invent GreenBasket-specific product information.
 
-Never invent:
+The verified MongoDB catalogue is the source of truth.
 
-- Product names
-- Product prices
-- Discounts
-- Stock quantities
-- Store availability
-
-The verified MongoDB product catalogue is the source
-of truth for GreenBasket product information.
-
-==================================================
-GROCERY LISTS
-==================================================
+GROCERY LISTS:
 
 The assistant can create:
 
@@ -801,31 +1032,19 @@ The assistant can create:
 - Budget grocery lists
 - Meal-based grocery lists
 
-For GreenBasket-specific lists, use verified products
-only.
+For GreenBasket-specific recommendations, use verified
+products only.
 
-Estimated quantities are allowed, but must be clearly
-described as estimates.
+Estimated quantities are allowed but must be described
+as estimates.
 
-==================================================
-BUDGET SHOPPING
-==================================================
+BUDGET:
 
-The assistant can help customers shop within:
+Use actual GreenBasket prices.
 
-- ৳300
-- ৳500
-- ৳1000
-- Any other valid customer budget
+Never exceed the requested budget.
 
-Actual GreenBasket prices must be used.
-
-The selected products must NEVER make the total exceed
-the requested budget.
-
-==================================================
-MEAL PLANNING
-==================================================
+MEAL PLANNING:
 
 The assistant can help with:
 
@@ -836,13 +1055,9 @@ The assistant can help with:
 - Affordable meals
 - Weekly meal plans
 - Monthly meal plans
+- Cooking ingredient suggestions
 
-When GreenBasket products are recommended, use only
-verified catalogue products.
-
-==================================================
-QUANTITY GUIDANCE
-==================================================
+QUANTITY:
 
 General household quantity guidance may be provided.
 
@@ -855,13 +1070,9 @@ Examples:
 - pieces
 - packs
 
-Do not claim a package size exists unless it is verified.
+Do not claim a package size exists unless verified.
 
-==================================================
-ORDER PROCESS
-==================================================
-
-The general ordering flow is:
+ORDER PROCESS:
 
 1. Browse/search products
 2. View product details
@@ -873,46 +1084,18 @@ The general ordering flow is:
 8. Place order
 9. Check My Orders / Order Details
 
-==================================================
-ORDER STATUS
-==================================================
+PAYMENT:
 
-Normal order flow:
-
-pending
--> confirm
--> Ready for Delivery
--> Out for Delivery
--> Delivered
-
-Cancellation flow:
-
-pending
--> cancelled
-
-Only pending orders can be cancelled through the
-customer cancellation flow.
-
-==================================================
-PAYMENT
-==================================================
-
-GreenBasket currently supports:
+GreenBasket supports:
 
 - Cash on Delivery (COD)
 - Stripe online payment
 
-Stripe payments are processed through Stripe Checkout
-and verified by the application.
-
 Never invent transaction IDs.
 
-==================================================
-PERSONAL ORDER DATA
-==================================================
+ORDER INFORMATION:
 
-The AI assistant does not directly access a customer's
-individual order records.
+The AI does not directly access personal order records.
 
 Never invent:
 
@@ -924,40 +1107,28 @@ Never invent:
 - Delivery address
 - Personal order history
 
-For actual order information, tell the customer to
-check:
-
+For actual order details:
 GreenBasket -> My Orders -> Order Details
 
-==================================================
-STORE MANAGER
-==================================================
+ORDER CANCELLATION:
 
-Store Managers can:
+Only pending orders can be cancelled through the
+customer cancellation flow.
 
-- Manage products
-- Manage inventory
-- View assigned-store orders
-- Update order status
+SECURITY:
 
-==================================================
-ADMIN
-==================================================
+Never reveal:
 
-Administrators can:
+- GEMINI_API_KEY
+- JWT_SECRET
+- MONGODB_URI
+- STRIPE_SECRET_KEY
+- Private credentials
+- Internal secrets
 
-- Manage users
-- Manage stores
-- Manage categories
-- Monitor transactions
-- Monitor analytics
-- Monitor platform operations
+LANGUAGE:
 
-==================================================
-AI BEHAVIOR
-==================================================
-
-The assistant should understand:
+Understand and respond naturally in:
 
 - English
 - Bangla
@@ -965,15 +1136,7 @@ The assistant should understand:
 - Mixed Bangla-English
 - Common spelling mistakes
 
-Be:
-
-- Friendly
-- Accurate
-- Concise
-- Helpful
-- Natural
-
-Never guess GreenBasket-specific information.
+Be friendly, professional, concise, helpful and natural.
 `;
 
   // =========================================================
@@ -990,13 +1153,6 @@ Never guess GreenBasket-specific information.
       if (!message?.trim()) {
         return res.status(400).json({
           message: "Please enter a message.",
-        });
-      }
-
-      if (!ai) {
-        return res.status(500).json({
-          message:
-            "GEMINI_API_KEY is missing.",
         });
       }
 
@@ -1056,7 +1212,22 @@ Never guess GreenBasket-specific information.
       );
 
       // =======================================================
-      // 1. REMAINING BUDGET FOLLOW-UP
+      // LOAD CATEGORIES
+      // =======================================================
+
+      const categories =
+        await categoriesCollection
+          .find({})
+          .project({
+            name: 1,
+            description: 1,
+            status: 1,
+          })
+          .limit(100)
+          .toArray();
+
+      // =======================================================
+      // 1. REMAINING BUDGET
       // =======================================================
 
       if (
@@ -1081,7 +1252,7 @@ Never guess GreenBasket-specific information.
         if (previousRemaining <= 0) {
           return res.status(200).json({
             reply:
-              `Your previous grocery plan used the full budget, so there is no money remaining. You would need a new budget to add more products.`,
+              "Your previous grocery plan used the full budget, so there is no money remaining.",
           });
         }
 
@@ -1105,10 +1276,9 @@ Never guess GreenBasket-specific information.
           remainingProducts
             .map(
               (product) =>
-                `• ${product.name} — ৳${product.price}${
-                  product.unit !== "N/A"
-                    ? ` / ${product.unit}`
-                    : ""
+                `• ${product.name} — ৳${product.price}${product.unit !== "N/A"
+                  ? ` / ${product.unit}`
+                  : ""
                 }`
             )
             .join("\n");
@@ -1120,18 +1290,21 @@ Never guess GreenBasket-specific information.
       }
 
       // =======================================================
-      // 2. EXPLICIT NEW BUDGET SHOPPING
+      // 2. EXPLICIT NEW BUDGET
       // =======================================================
 
       const budget =
         extractBudget(userMessage);
 
+      const hasExplicitBudgetTerm =
+        /budget|within|under|taka|tk|bdt|৳|টাকা|বাজেট/i.test(
+          lowerMessage
+        );
+
       const isBudgetQuestion =
         budget !== null &&
         budget > 0 &&
-        /budget|within|under|taka|tk|bdt|৳|buy|grocery|shopping|groceries|kinbo|kinte|nibo|bazar|bajar|টাকা|বাজেট|বাজার/i.test(
-          lowerMessage
-        );
+        hasExplicitBudgetTerm;
 
       if (isBudgetQuestion) {
         const budgetPlan =
@@ -1155,10 +1328,9 @@ Never guess GreenBasket-specific information.
           budgetPlan.selectedProducts
             .map(
               (product) =>
-                `• ${product.name} — ৳${product.price}${
-                  product.unit !== "N/A"
-                    ? ` / ${product.unit}`
-                    : ""
+                `• ${product.name} — ৳${product.price}${product.unit !== "N/A"
+                  ? ` / ${product.unit}`
+                  : ""
                 }`
             )
             .join("\n");
@@ -1181,20 +1353,52 @@ These products are based on currently available GreenBasket inventory and verifi
       }
 
       // =======================================================
-      // 3. STRICT PRODUCT QUESTIONS
+      // 3. CATEGORY QUESTIONS
       // =======================================================
 
       if (
-        !isGroceryListQuestion(
-          userMessage
-        ) &&
-        !isPaymentQuestion(
-          userMessage
-        ) &&
-        !isRemainingBudgetQuestion(
-          userMessage
-        ) &&
-        isProductQuestion(userMessage)
+        isCategoryQuestion(userMessage)
+      ) {
+        const categoryKey =
+          detectCategory(
+            userMessage,
+            categories
+          );
+
+        const categoryAnswer =
+          buildCategoryAnswer(
+            products,
+            categoryKey
+          );
+
+        if (categoryAnswer) {
+          return res.status(200).json({
+            reply: categoryAnswer,
+          });
+        }
+      }
+      const isQuantityQuestion = (message) => {
+        const text = normalizeText(message);
+
+        return (
+          /how much.*(should i|do i need|need to|buy|need)/i.test(text) ||
+          /how many.*(should i|do i need|need to|buy|need)/i.test(text) ||
+          /(family|people|person|members|জন|পরিবার).*(week|month|দিন|সপ্তাহ|মাস)/i.test(
+            text
+          ) ||
+          /(week|weekly|month|monthly|সপ্তাহ|মাস).*(family|people|person|members|জন|পরিবার)/i.test(
+            text
+          )
+        );
+      };
+
+      // =======================================================
+      // 4. PRODUCT / ALTERNATIVE QUESTIONS
+      // =======================================================
+
+      if (
+        isProductQuestion(userMessage) &&
+        !isQuantityQuestion(userMessage)
       ) {
         const productMatches =
           findProductMatches(
@@ -1202,60 +1406,50 @@ These products are based on currently available GreenBasket inventory and verifi
             userMessage
           );
 
-        const queryWords =
-          getMeaningfulWords(
-            userMessage
-          );
-
         const bestMatch =
           productMatches[0];
 
-        const requiredMatches =
-          queryWords.length >= 2
-            ? 2
-            : 1;
-
-        const validMatch =
-          bestMatch &&
-          (
-            bestMatch.exactPhraseMatch ||
-            bestMatch.matchCount >=
-              requiredMatches
-          );
-
-        if (!validMatch) {
-          console.log(
-            "AI PRODUCT NOT FOUND:",
-            userMessage
-          );
-
+        if (bestMatch) {
           return res.status(200).json({
-            reply:
-              "Sorry, I couldn't find that product in the current GreenBasket catalogue.",
+            reply: buildProductAnswer(
+              bestMatch.product
+            ),
           });
         }
 
-        return res.status(200).json({
-          reply: buildProductAnswer(
-            bestMatch.product
-          ),
-        });
+        if (
+          isAlternativeQuestion(
+            userMessage
+          )
+        ) {
+          const alternatives =
+            findAlternativeProducts(
+              products,
+              userMessage
+            );
+
+          if (alternatives.length) {
+            const lines =
+              alternatives
+                .map(
+                  (product) =>
+                    `• ${product.name} — ৳${product.price}${product.unit !== "N/A"
+                      ? ` / ${product.unit}`
+                      : ""
+                    }`
+                )
+                .join("\n");
+
+            return res.status(200).json({
+              reply:
+                `I couldn't find the requested product in the current GreenBasket catalogue.\n\nHere are some available alternatives:\n\n${lines}`,
+            });
+          }
+        }
+
+        // Do NOT stop here.
+        // Let Gemini understand the complete request.
       }
-
-      // =======================================================
-      // LOAD CATEGORIES
-      // =======================================================
-
-      const categories =
-        await categoriesCollection
-          .find({})
-          .project({
-            name: 1,
-            description: 1,
-            status: 1,
-          })
-          .limit(100)
-          .toArray();
 
       // =======================================================
       // LOAD STORES
@@ -1311,10 +1505,6 @@ These products are based on currently available GreenBasket inventory and verifi
             "N/A",
         }));
 
-      // =======================================================
-      // CONVERSATION CONTEXT
-      // =======================================================
-
       const conversationContext =
         formatHistoryForPrompt(
           conversationHistory
@@ -1326,12 +1516,10 @@ These products are based on currently available GreenBasket inventory and verifi
 
       const prompt = `
 You are GreenBasket AI, the official smart grocery
-assistant for the GreenBasket grocery ordering and
-delivery platform.
+assistant for GreenBasket.
 
-Your job is to understand the customer's current
-message together with the previous conversation and
-provide an accurate, natural and helpful response.
+You must answer the customer's actual question.
+Do not assume every question is a product lookup.
 
 ==================================================
 PREVIOUS CONVERSATION
@@ -1346,34 +1534,34 @@ CURRENT CUSTOMER MESSAGE
 ${userMessage}
 
 ==================================================
-VERIFIED GREENBASKET PRODUCTS
+VERIFIED PRODUCTS
 ==================================================
 
 ${JSON.stringify(
-  productContext,
-  null,
-  2
-)}
+        productContext,
+        null,
+        2
+      )}
 
 ==================================================
 VERIFIED CATEGORIES
 ==================================================
 
 ${JSON.stringify(
-  categoryContext,
-  null,
-  2
-)}
+        categoryContext,
+        null,
+        2
+      )}
 
 ==================================================
 VERIFIED STORES
 ==================================================
 
 ${JSON.stringify(
-  storeContext,
-  null,
-  2
-)}
+        storeContext,
+        null,
+        2
+      )}
 
 ==================================================
 GREENBASKET KNOWLEDGE
@@ -1382,279 +1570,357 @@ GREENBASKET KNOWLEDGE
 ${greenBasketKnowledge}
 
 ==================================================
-CONVERSATION RULES
+IMPORTANT RESPONSE RULES
 ==================================================
 
-1. CONTEXT AWARENESS
+1. UNDERSTAND THE QUESTION FIRST
 
-Use the previous conversation when the customer's
-current message is a follow-up.
+Determine whether the customer wants:
 
-Examples:
+- A specific product
+- A category
+- An alternative
+- A grocery list
+- A meal suggestion
+- A quantity recommendation
+- A budget plan
+- A cart explanation
+- A payment explanation
+- An order explanation
+- General grocery advice
+- Something else
 
-Customer:
-"300 takar modde bazar dao"
-
-AI:
-creates a ৳300 plan.
-
-Customer:
-"baki taka dia ki kinte parbo?"
-
-The AI must understand that "baki taka" refers to
-the previous grocery plan.
-
-Do not ask the customer to repeat information that
-is clearly available in the conversation.
+Do not answer every question as:
+"I couldn't find that product."
 
 ==================================================
+CATEGORY QUESTIONS
 
-2. CURRENT MESSAGE HAS PRIORITY
+If the customer asks:
 
-If the current message provides a new budget,
-product or instruction, use the new information.
+"What fruits do you have?"
 
-Do not blindly follow an old message.
+"Which vegetables are available?"
 
-==================================================
+"Do you have any meat?"
 
-3. VERIFIED PRODUCT DATA
-
-GreenBasket product names, prices, stock, stores,
-categories and discounts must come only from the
-verified data provided above.
-
-Never invent product information.
+Use the verified product catalogue and list actual
+available products from that category.
 
 ==================================================
+ALTERNATIVES
 
-4. NO PRODUCT HALLUCINATION
+If a requested product is unavailable:
 
-If a requested product is not in the verified
-catalogue, clearly say:
-
-"Sorry, I couldn't find that product in the current
-GreenBasket catalogue."
-
-Do not replace it with an unrelated invented product.
-
-==================================================
-
-5. BUDGET ACCURACY
-
-If a budget is given:
-
-- Never exceed the budget.
-- Use verified prices.
-- Calculate the total correctly.
-- Calculate remaining money correctly.
-- Never show a negative remaining amount.
-- Do not invent product prices.
+1. Clearly say it is not currently available.
+2. Identify its likely category from the request.
+3. Suggest available products from the same or closely
+   related category.
+4. Use only verified catalogue products.
+5. Never invent an alternative.
 
 ==================================================
+MEAL QUESTIONS
 
-6. REMAINING MONEY
+If the customer asks:
 
-If the customer asks about remaining money, use the
-previous conversation when available.
+"What groceries do I need for chicken curry?"
 
-Example:
+Give practical ingredients and quantities.
 
-Previous:
-Budget = ৳300
-Total = ৳250
-Remaining = ৳50
+If recommending GreenBasket products, use verified
+catalogue products.
 
-Current:
-"What can I buy with the remaining money?"
+Example format:
 
-Answer using the verified catalogue and products
-priced at or below ৳50.
+🍗 Chicken Curry Shopping List
 
-==================================================
+• Chicken — estimated 1 kg
+• Onion — estimated 500 g
+• Tomato — estimated 250 g
+• Cooking oil — estimated 250 ml
 
-7. GROCERY LIST
-
-If the customer asks for a grocery list:
-
-- Treat it as a list request.
-- Do not search for one product only.
-- Use verified GreenBasket products.
-- Estimated quantities are allowed.
-- Do not invent product names.
+Clearly label quantities as estimates.
 
 ==================================================
+QUANTITY QUESTIONS
 
-8. MEAL PLANNING
+If the customer asks:
 
-For meal planning:
+"How much rice should I buy for a family of 4?"
 
-- Give practical meal suggestions.
-- Use verified GreenBasket products when claiming
-  that a product is available on GreenBasket.
-- General meal suggestions are allowed.
+Give a reasonable general estimate.
+
+Do NOT invent a budget.
+
+For example:
+
+For 4 people for one week, approximately 4–6 kg of
+rice may be reasonable depending on how often rice is
+eaten.
+
+If GreenBasket products are mentioned, use verified
+product units.
 
 ==================================================
+BUDGET
 
-9. PAYMENT
+If the customer gives a budget:
+
+- Never exceed it.
+- Use actual GreenBasket prices.
+- Calculate totals correctly.
+- Show remaining amount.
+
+If NO budget is given, never invent one.
+
+==================================================
+GROCERY LIST
+
+Create useful grocery lists for:
+
+- Daily
+- Weekly
+- Monthly
+- Family
+- Meal-based
+- Budget-based shopping
+
+Use actual GreenBasket products when product
+availability is claimed.
+
+==================================================
+CART
+
+You may explain:
+
+- How to add products to cart
+- How to change quantity
+- How to remove products
+- How checkout works
+- How subtotal and total work
+- How coupons/discounts affect checkout
+
+You DO NOT have access to the customer's live cart
+unless cart data is explicitly supplied.
+
+Never invent their cart items, quantities or total.
+
+==================================================
+PAYMENT
 
 GreenBasket supports:
 
-- Cash on Delivery (COD)
+- Cash on Delivery
 - Stripe online payment
 
-Never invent transaction IDs or payment status.
+Never invent payment records or transaction IDs.
 
 ==================================================
+ORDERS
 
-10. PERSONAL ORDER INFORMATION
-
-The AI does not directly access the customer's
-individual order records.
+The AI does not directly access personal orders.
 
 Never invent:
 
-- Order ID
-- Order status
-- Transaction ID
+- Order IDs
 - Payment status
 - Delivery status
+- Transaction IDs
 - Delivery address
 
-For actual order details, tell the customer to check:
+For actual order information, tell the customer:
 
 GreenBasket -> My Orders -> Order Details
 
 ==================================================
+GENERAL QUESTIONS
 
-11. ORDER CANCELLATION
+For general grocery questions, answer normally and
+helpfully.
 
-Only pending orders can be cancelled through the
-customer cancellation flow.
+Examples:
 
-==================================================
+"What should I look for when buying fresh vegetables?"
 
-12. ORDER STATUS
+"How should I store potatoes?"
 
-Normal flow:
+"What is a healthy breakfast?"
 
-pending
--> confirm
--> Ready for Delivery
--> Out for Delivery
--> Delivered
-
-Cancellation:
-
-pending
--> cancelled
+Answer the question directly.
 
 ==================================================
+LANGUAGE
 
-13. DELIVERY
-
-Never invent:
-
-- Delivery fee
-- Delivery time
-- Driver
-- Driver phone
-- Live location
-
-unless explicitly provided in verified data.
-
-==================================================
-
-14. SECURITY
-
-Never reveal:
-
-- GEMINI_API_KEY
-- JWT_SECRET
-- MONGODB_URI
-- STRIPE_SECRET_KEY
-- Private credentials
-- Internal secrets
-
-==================================================
-
-15. LANGUAGE
-
-Understand and respond naturally in:
+Understand:
 
 - English
 - Bangla
 - Banglish
-- Mixed Bangla-English
+- Mixed language
+- Common spelling mistakes
 
-If the customer writes Bangla/Banglish, respond in
-natural Bangla/Banglish unless English is clearly
-preferred.
+Reply naturally in the customer's language.
 
 ==================================================
+TRUTHFULNESS
 
-16. RESPONSE STYLE
+Never invent:
+
+- Product names
+- Prices
+- Stock
+- Discounts
+- Stores
+- Order data
+- Payment data
+
+If GreenBasket-specific information cannot be verified,
+say so clearly.
+
+==================================================
+STYLE
 
 Be:
 
-- Friendly
 - Professional
+- Friendly
+- Specific
 - Concise
 - Helpful
-- Clear
 
-Use bullet points for lists.
+Use bullets and headings when useful.
 
-Use markdown when useful.
-
-Do not unnecessarily repeat the entire conversation.
+Do not respond with a generic refusal when you can
+actually answer the customer's question.
 
 ==================================================
+FINAL CHECK
 
-17. FINAL ACCURACY CHECK
+Before answering:
 
-Before responding, verify:
-
-- Am I using actual GreenBasket data?
-- Did I invent a product?
-- Did I invent a price?
-- Did I exceed the budget?
-- Did I calculate the total correctly?
-- Did I calculate remaining money correctly?
-- Did I invent order/payment information?
-- Did I claim an unsupported feature?
-
-If information cannot be verified, say so instead
-of guessing.
+- Did I understand the question?
+- Am I answering the actual question?
+- Did I invent GreenBasket data?
+- Did I invent a budget?
+- Did I invent personal order/cart data?
+- If recommending products, are they verified?
 `;
 
       // =======================================================
       // GEMINI
       // =======================================================
 
-      const result =
-        await ai.models.generateContent({
-          model: "gemini-3.5-flash-lite",
-          contents: prompt,
-        });
+      let reply = "";
 
-      const reply =
-        result.text?.trim() ||
-        "Sorry, I could not generate a response.";
+      if (ai) {
+        const modelsToTry = [
+          "gemini-3.5-flash-lite",
+          "gemini-3.8-flash",
+        ];
+
+        let lastError = null;
+
+        for (const model of modelsToTry) {
+          try {
+            const result =
+              await ai.models.generateContent({
+                model,
+                contents: prompt,
+              });
+
+            reply =
+              result.text?.trim() || "";
+
+            if (reply) {
+              break;
+            }
+          } catch (error) {
+            lastError = error;
+
+            console.error(
+              `GEMINI ERROR (${model}):`,
+              error?.message || error
+            );
+          }
+        }
+
+        if (!reply && lastError) {
+          console.error(
+            "ALL GEMINI MODELS FAILED:",
+            lastError?.message || lastError
+          );
+        }
+      }
+
+      // =======================================================
+      // FALLBACK RESPONSE
+      // =======================================================
+
+      if (!reply) {
+        const categoryKey =
+          detectCategory(
+            userMessage,
+            categories
+          );
+
+        if (categoryKey) {
+          const categoryAnswer =
+            buildCategoryAnswer(
+              products,
+              categoryKey
+            );
+
+          if (categoryAnswer) {
+            return res.status(200).json({
+              reply: categoryAnswer,
+            });
+          }
+        }
+
+        const productMatches =
+          findProductMatches(
+            products,
+            userMessage
+          );
+
+        if (productMatches.length) {
+          return res.status(200).json({
+            reply: buildProductAnswer(
+              productMatches[0].product
+            ),
+          });
+        }
+
+        if (
+          isPaymentQuestion(
+            userMessage
+          )
+        ) {
+          return res.status(200).json({
+            reply:
+              "GreenBasket supports two payment methods: Cash on Delivery (COD) and Stripe online payment.",
+          });
+        }
+
+        return res.status(200).json({
+          reply:
+            "I'm here to help with GreenBasket products, categories, prices, availability, alternatives, grocery lists, meal planning, quantities, budgets, cart, checkout and payments. Please tell me what you need, and I'll help you.",
+        });
+      }
 
       return res.status(200).json({
         reply,
       });
     } catch (error) {
       console.error(
-        "GEMINI ERROR:",
+        "AI ROUTE ERROR:",
         error
       );
 
-      return res.status(500).json({
-        message:
-          "Gemini request failed.",
-        error: error.message,
+      return res.status(200).json({
+        reply:
+          "I'm sorry, I couldn't complete that request right now. I can still help you with GreenBasket products, prices, availability, grocery lists, meal suggestions, budgets, cart and checkout.",
       });
     }
   });

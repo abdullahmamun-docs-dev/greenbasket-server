@@ -1,6 +1,6 @@
 const express = require("express");
 const cors = require("cors");
-const { MongoClient } = require("mongodb");
+const { MongoClient, ObjectId } = require("mongodb");
 require("dotenv").config();
 
 const productRoutes = require("./routes/productRoutes");
@@ -8,17 +8,25 @@ const authRoutes = require("./routes/authRoutes");
 const orderRoutes = require("./routes/orderRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const categoryRoutes = require("./routes/categoryRoutes");
+const aiRoutes = require("./routes/aiRoutes");
+const couponRoutes = require("./routes/couponRoutes");
+const {
+  configureAuthMiddleware,
+  verifyToken,
+} = require("./middleware/authMiddleware");
+
+const {
+  getStoreForManager,
+} = require("./middleware/storeMiddleware");
 
 const app = express();
 
-const PORT = process.env.PORT || 5000;
-const MONGODB_URI = process.env.MONGODB_URI;
-const categoryRoutes = require("./routes/categoryRoutes");
+const PORT =
+  process.env.PORT || 5000;
 
-const aiRoutes = require("./routes/aiRoutes");
-const {
-  configureAuthMiddleware,
-} = require("./middleware/authMiddleware");
+const MONGODB_URI =
+  process.env.MONGODB_URI;
 
 if (!MONGODB_URI) {
   console.error(
@@ -28,17 +36,19 @@ if (!MONGODB_URI) {
   process.exit(1);
 }
 
-const client = new MongoClient(
-  MONGODB_URI
-);
+const client =
+  new MongoClient(MONGODB_URI);
+
 configureAuthMiddleware(client);
 
 app.use(
   cors({
-    origin: process.env.CLIENT_URL,
+    origin:
+      process.env.CLIENT_URL,
     credentials: true,
   })
 );
+
 app.use(express.json());
 
 app.get("/", (req, res) => {
@@ -95,19 +105,198 @@ app.use(
   "/api/admin",
   adminRoutes(client)
 );
+
 app.use(
   "/api/categories",
   categoryRoutes(client)
 );
-app.use("/api/ai", aiRoutes(client));
+
+app.use(
+  "/api/ai",
+  aiRoutes(client)
+);
+app.use(
+  "/api/coupons",
+  couponRoutes(client)
+);
+
+// =========================================
+// DIRECT COD PAYMENT ROUTE
+// =========================================
+
+app.patch(
+  "/api/orders/manager/:orderId/payment",
+  verifyToken,
+  getStoreForManager(client),
+  async (req, res) => {
+    try {
+      const {
+        orderId,
+      } = req.params;
+
+      console.log(
+        "COD PAYMENT REQUEST:",
+        orderId
+      );
+
+      if (
+        !ObjectId.isValid(orderId)
+      ) {
+        return res.status(400).json({
+          message:
+            "Invalid order ID",
+        });
+      }
+
+      const database =
+        client.db("greenbasket");
+
+      const ordersCollection =
+        database.collection("orders");
+
+      const storeId =
+        req.storeId.toString();
+
+      const order =
+        await ordersCollection.findOne({
+          _id:
+            new ObjectId(orderId),
+
+          "items.storeId":
+            storeId,
+        });
+
+      if (!order) {
+        return res.status(404).json({
+          message:
+            "Order not found for your assigned store",
+        });
+      }
+
+      // COD ONLY
+      if (
+        String(
+          order.paymentMethod || ""
+        ).toLowerCase() !== "cod"
+      ) {
+        return res.status(400).json({
+          message:
+            "Only Cash on Delivery orders can be marked as paid manually",
+        });
+      }
+
+      // MUST BE DELIVERED
+      if (
+        order.status !== "Delivered"
+      ) {
+        return res.status(400).json({
+          message:
+            "COD payment can only be marked as paid after the order is delivered",
+        });
+      }
+
+      // PREVENT DUPLICATE PAYMENT
+      if (
+        String(
+          order.paymentStatus || ""
+        ).toLowerCase() === "paid"
+      ) {
+        return res.status(400).json({
+          message:
+            "This order is already marked as paid",
+        });
+      }
+
+      const paidAt =
+        new Date();
+
+      const transactionId =
+        `COD-${order._id
+          .toString()
+          .slice(-8)
+          .toUpperCase()}`;
+
+      const result =
+        await ordersCollection.updateOne(
+          {
+            _id:
+              new ObjectId(orderId),
+
+            "items.storeId":
+              storeId,
+
+            paymentMethod:
+              "cod",
+
+            paymentStatus: {
+              $ne: "Paid",
+            },
+          },
+          {
+            $set: {
+              paymentStatus:
+                "Paid",
+
+              transactionId,
+
+              paidAt,
+
+              updatedAt:
+                paidAt,
+            },
+          }
+        );
+
+      if (
+        result.modifiedCount === 0
+      ) {
+        return res.status(400).json({
+          message:
+            "COD payment status was not changed",
+        });
+      }
+
+      console.log(
+        "COD PAYMENT SUCCESS:",
+        transactionId
+      );
+
+      return res.status(200).json({
+        message:
+          "COD payment marked as paid successfully",
+
+        paymentStatus:
+          "Paid",
+
+        transactionId,
+
+        paidAt,
+      });
+    } catch (error) {
+      console.error(
+        "COD payment error:",
+        error
+      );
+
+      return res.status(500).json({
+        message:
+          "Failed to mark COD payment as paid",
+      });
+    }
+  }
+);
+
 // =========================================
 // 404
 // =========================================
 
 app.use((req, res) => {
   res.status(404).json({
-    message: "API route not found",
-    path: req.originalUrl,
+    message:
+      "API route not found",
+
+    path:
+      req.originalUrl,
   });
 });
 

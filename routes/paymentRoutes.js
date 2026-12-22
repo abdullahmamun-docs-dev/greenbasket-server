@@ -2,28 +2,33 @@ const express = require("express");
 const Stripe = require("stripe");
 const { ObjectId } = require("mongodb");
 
-const { verifyToken } = require("../middleware/authMiddleware");
+const {
+    verifyToken,
+} = require("../middleware/authMiddleware");
 
 const paymentRoutes = (client) => {
     const router = express.Router();
-    console.log("PAYMENT ROUTES LOADED");
 
-    // router.get("/test", (req, res) => {
-    //     res.json({
-    //         message: "Payment route is working",
-    //     });
-    // });
+    console.log("PAYMENT ROUTES LOADED");
 
     const stripe = new Stripe(
         process.env.STRIPE_SECRET_KEY
     );
 
-    const db = client.db("greenbasket");
+    const db =
+        client.db("greenbasket");
+
     const ordersCollection =
         db.collection("orders");
+
+    // =====================================================
+    // TEST
+    // =====================================================
+
     router.get("/test", (req, res) => {
         res.json({
-            message: "Payment route is working",
+            message:
+                "Payment route is working",
         });
     });
 
@@ -38,125 +43,178 @@ const paymentRoutes = (client) => {
             try {
                 const {
                     orderId,
-                    items,
-                    deliveryCharge = 0,
                 } = req.body;
+
+                console.log(
+                    "CREATE STRIPE SESSION REQUEST"
+                );
+
+                console.log(
+                    "Order ID:",
+                    orderId
+                );
+
+                console.log(
+                    "Authenticated user:",
+                    req.user.userId
+                );
+
+                // =========================================
+                // VALIDATE ORDER ID
+                // =========================================
 
                 if (!orderId) {
                     return res.status(400).json({
-                        message: "Order ID is required",
+                        message:
+                            "Order ID is required",
                     });
                 }
 
                 if (
-                    !ObjectId.isValid(orderId)
-                ) {
-                    return res.status(400).json({
-                        message: "Invalid order ID",
-                    });
-                }
-
-                if (
-                    !Array.isArray(items) ||
-                    items.length === 0
+                    !ObjectId.isValid(
+                        orderId
+                    )
                 ) {
                     return res.status(400).json({
                         message:
-                            "Payment items are required",
+                            "Invalid order ID",
                     });
                 }
 
+                // =========================================
+                // GET TRUSTED ORDER FROM DATABASE
+                // =========================================
+
                 const order =
                     await ordersCollection.findOne({
-                        _id: new ObjectId(orderId),
-                        userId: req.user.userId,
+                        _id:
+                            new ObjectId(
+                                orderId
+                            ),
+
+                        userId:
+                            String(
+                                req.user.userId
+                            ),
                     });
 
                 if (!order) {
                     return res.status(404).json({
-                        message: "Order not found",
+                        message:
+                            "Order not found",
                     });
                 }
 
-                const lineItems = items.map(
-                    (item) => {
-                        const price =
-                            Number(item.price);
-
-                        const quantity =
-                            Number(item.quantity);
-
-                        if (
-                            !Number.isFinite(price) ||
-                            price <= 0
-                        ) {
-                            throw new Error(
-                                `Invalid price for ${item.name}`
-                            );
-                        }
-
-                        if (
-                            !Number.isInteger(quantity) ||
-                            quantity <= 0
-                        ) {
-                            throw new Error(
-                                `Invalid quantity for ${item.name}`
-                            );
-                        }
-
-                        return {
-                            price_data: {
-                                currency: "bdt",
-
-                                product_data: {
-                                    name: item.name,
-                                },
-
-                                unit_amount:
-                                    Math.round(
-                                        price * 100
-                                    ),
-                            },
-
-                            quantity,
-                        };
-                    }
-                );
-
-                const numericDeliveryCharge =
-                    Number(deliveryCharge);
+                // =========================================
+                // VALIDATE ORDER STATUS
+                // =========================================
 
                 if (
-                    Number.isFinite(
-                        numericDeliveryCharge
-                    ) &&
-                    numericDeliveryCharge > 0
+                    order.paymentStatus ===
+                    "Paid"
                 ) {
-                    lineItems.push({
+                    return res.status(400).json({
+                        message:
+                            "This order has already been paid.",
+                    });
+                }
+
+                // =========================================
+                // TRUST DATABASE TOTAL
+                // =========================================
+
+                const orderTotal =
+                    Number(
+                        order.total
+                    );
+
+                if (
+                    !Number.isFinite(
+                        orderTotal
+                    ) ||
+                    orderTotal <= 0
+                ) {
+                    return res.status(400).json({
+                        message:
+                            "Invalid order total.",
+                    });
+                }
+
+                // =========================================
+                // STRIPE AMOUNT
+                // =========================================
+                // IMPORTANT:
+                // Never use price/total from frontend.
+                //
+                // The amount comes directly from the
+                // trusted MongoDB order.
+                // =========================================
+
+                const stripeAmount =
+                    Math.round(
+                        orderTotal * 100
+                    );
+
+                console.log(
+                    "Trusted order total:",
+                    orderTotal
+                );
+
+                console.log(
+                    "Stripe amount:",
+                    stripeAmount
+                );
+
+                // =========================================
+                // CREATE SINGLE TRUSTED LINE ITEM
+                // =========================================
+                //
+                // We use the final order total as one
+                // Stripe line item.
+                //
+                // This automatically includes:
+                // - Product discounts
+                // - Coupon discounts
+                // - Delivery charge
+                //
+                // No frontend price can modify it.
+                // =========================================
+
+                const lineItems = [
+                    {
                         price_data: {
-                            currency: "bdt",
+                            currency:
+                                "bdt",
 
                             product_data: {
-                                name: "Delivery Charge",
+                                name:
+                                    `GreenBasket Order #${String(
+                                        orderId
+                                    ).slice(
+                                        -6
+                                    )}`,
                             },
 
                             unit_amount:
-                                Math.round(
-                                    numericDeliveryCharge *
-                                    100
-                                ),
+                                stripeAmount,
                         },
 
                         quantity: 1,
-                    });
-                }
+                    },
+                ];
+
+                // =========================================
+                // CREATE STRIPE SESSION
+                // =========================================
 
                 const session =
                     await stripe.checkout.sessions.create(
                         {
-                            mode: "payment",
+                            mode:
+                                "payment",
 
-                            line_items: lineItems,
+                            line_items:
+                                lineItems,
 
                             success_url:
                                 `${process.env.CLIENT_URL}` +
@@ -170,7 +228,9 @@ const paymentRoutes = (client) => {
 
                             metadata: {
                                 orderId:
-                                    String(orderId),
+                                    String(
+                                        orderId
+                                    ),
 
                                 userId:
                                     String(
@@ -180,12 +240,23 @@ const paymentRoutes = (client) => {
                         }
                     );
 
+                // =========================================
+                // SAVE STRIPE SESSION TO ORDER
+                // =========================================
+
                 await ordersCollection.updateOne(
                     {
-                        _id: new ObjectId(
-                            orderId
-                        ),
+                        _id:
+                            new ObjectId(
+                                orderId
+                            ),
+
+                        userId:
+                            String(
+                                req.user.userId
+                            ),
                     },
+
                     {
                         $set: {
                             paymentMethod:
@@ -202,6 +273,15 @@ const paymentRoutes = (client) => {
                         },
                     }
                 );
+
+                console.log(
+                    "Stripe session created:",
+                    session.id
+                );
+
+                // =========================================
+                // RESPONSE
+                // =========================================
 
                 return res.status(200).json({
                     message:
@@ -241,12 +321,20 @@ const paymentRoutes = (client) => {
                     sessionId,
                 } = req.params;
 
+                // =========================================
+                // VALIDATE SESSION ID
+                // =========================================
+
                 if (!sessionId) {
                     return res.status(400).json({
                         message:
                             "Stripe session ID is required",
                     });
                 }
+
+                // =========================================
+                // GET STRIPE SESSION
+                // =========================================
 
                 const session =
                     await stripe.checkout.sessions.retrieve(
@@ -265,8 +353,13 @@ const paymentRoutes = (client) => {
                     });
                 }
 
+                // =========================================
+                // READ METADATA
+                // =========================================
+
                 const metadata =
-                    session.metadata || {};
+                    session.metadata ||
+                    {};
 
                 const orderId =
                     metadata.orderId;
@@ -274,16 +367,25 @@ const paymentRoutes = (client) => {
                 const userId =
                     metadata.userId;
 
-                if (!orderId || !userId) {
+                if (
+                    !orderId ||
+                    !userId
+                ) {
                     return res.status(400).json({
                         message:
                             "Payment session metadata is missing",
                     });
                 }
 
+                // =========================================
+                // VERIFY USER OWNERSHIP
+                // =========================================
+
                 if (
                     userId !==
-                    String(req.user.userId)
+                    String(
+                        req.user.userId
+                    )
                 ) {
                     return res.status(403).json({
                         message:
@@ -291,8 +393,14 @@ const paymentRoutes = (client) => {
                     });
                 }
 
+                // =========================================
+                // VALIDATE ORDER ID
+                // =========================================
+
                 if (
-                    !ObjectId.isValid(orderId)
+                    !ObjectId.isValid(
+                        orderId
+                    )
                 ) {
                     return res.status(400).json({
                         message:
@@ -300,12 +408,21 @@ const paymentRoutes = (client) => {
                     });
                 }
 
+                // =========================================
+                // GET ORDER
+                // =========================================
+
                 const order =
                     await ordersCollection.findOne({
-                        _id: new ObjectId(orderId),
-                        userId: String(
-                            req.user.userId
-                        ),
+                        _id:
+                            new ObjectId(
+                                orderId
+                            ),
+
+                        userId:
+                            String(
+                                req.user.userId
+                            ),
                     });
 
                 if (!order) {
@@ -315,9 +432,51 @@ const paymentRoutes = (client) => {
                     });
                 }
 
-                // ===============================================
+                // =========================================
+                // VERIFY STRIPE AMOUNT
+                // =========================================
+                //
+                // Make sure Stripe charged exactly
+                // the amount stored in our database.
+                // =========================================
+
+                const expectedAmount =
+                    Math.round(
+                        Number(
+                            order.total
+                        ) * 100
+                    );
+
+                const stripeAmount =
+                    Number(
+                        session.amount_total
+                    );
+
+                if (
+                    !Number.isFinite(
+                        stripeAmount
+                    ) ||
+                    stripeAmount !==
+                        expectedAmount
+                ) {
+                    console.error(
+                        "Stripe amount mismatch:",
+                        {
+                            expectedAmount,
+                            stripeAmount,
+                            orderId,
+                        }
+                    );
+
+                    return res.status(400).json({
+                        message:
+                            "Payment amount does not match the order total.",
+                    });
+                }
+
+                // =========================================
                 // PAYMENT SUCCESS
-                // ===============================================
+                // =========================================
 
                 if (
                     session.payment_status ===
@@ -326,7 +485,8 @@ const paymentRoutes = (client) => {
                     const paymentIntent =
                         session.payment_intent;
 
-                    let transactionId = "";
+                    let transactionId =
+                        "";
 
                     if (
                         typeof paymentIntent ===
@@ -341,15 +501,21 @@ const paymentRoutes = (client) => {
                             paymentIntent.id;
                     }
 
+                    // =====================================
+                    // UPDATE ORDER
+                    // =====================================
+
                     await ordersCollection.updateOne(
                         {
-                            _id: new ObjectId(
-                                orderId
-                            ),
+                            _id:
+                                new ObjectId(
+                                    orderId
+                                ),
 
-                            userId: String(
-                                req.user.userId
-                            ),
+                            userId:
+                                String(
+                                    req.user.userId
+                                ),
                         },
 
                         {
@@ -375,7 +541,8 @@ const paymentRoutes = (client) => {
                     );
 
                     return res.status(200).json({
-                        success: true,
+                        success:
+                            true,
 
                         message:
                             "Payment verified successfully",
@@ -389,12 +556,13 @@ const paymentRoutes = (client) => {
                     });
                 }
 
-                // ===============================================
+                // =========================================
                 // PAYMENT NOT COMPLETED
-                // ===============================================
+                // =========================================
 
                 return res.status(200).json({
-                    success: false,
+                    success:
+                        false,
 
                     message:
                         "Payment has not been completed",
@@ -423,4 +591,5 @@ const paymentRoutes = (client) => {
     return router;
 };
 
-module.exports = paymentRoutes;
+module.exports =
+    paymentRoutes;
