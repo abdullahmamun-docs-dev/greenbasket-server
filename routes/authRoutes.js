@@ -8,22 +8,18 @@ const {
 } = require("../middleware/authMiddleware");
 const { ObjectId } = require("mongodb");
 
-
-
 const { OAuth2Client } = require("google-auth-library");
+const { Resend } = require("resend");
 
 const authRoutes = (client) => {
     const router = express.Router();
 
     const db = client.db("greenbasket");
     const usersCollection = db.collection("users");
-    const transporter = require("nodemailer").createTransport({
-        service: "gmail",
-        auth: {
-            user: process.env.GMAIL_USER,
-            pass: process.env.GMAIL_APP_PASSWORD,
-        },
-    });
+
+    const resend = new Resend(
+        process.env.RESEND_API_KEY
+    );
 
     const googleClient = new OAuth2Client(
         process.env.GOOGLE_CLIENT_ID
@@ -203,6 +199,7 @@ const authRoutes = (client) => {
             });
         }
     });
+
     // Forgot Password
     router.post("/forgot-password", async (req, res) => {
         try {
@@ -259,8 +256,8 @@ const authRoutes = (client) => {
             const resetLink =
                 `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
 
-            await transporter.sendMail({
-                from: `"GreenBasket" <${process.env.GMAIL_USER}>`,
+            await resend.emails.send({
+                from: "GreenBasket <abdullahalmamun7776@gmail.com>",
                 to: user.email,
                 subject: "Reset Your GreenBasket Password",
                 text: `You requested a password reset for your GreenBasket account.
@@ -464,10 +461,12 @@ If you did not request a password reset, you can safely ignore this email.`,
                         "Google credential is required",
                 });
             }
+
             console.log(
                 "GOOGLE CLIENT ID FROM BACKEND:",
                 process.env.GOOGLE_CLIENT_ID
             );
+
             const ticket =
                 await googleClient.verifyIdToken({
                     idToken: credential,
