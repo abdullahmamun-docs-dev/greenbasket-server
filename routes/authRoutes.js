@@ -256,11 +256,13 @@ const authRoutes = (client) => {
             const resetLink =
                 `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
 
-            await resend.emails.send({
-                from: "GreenBasket <abdullahalmamun7776@gmail.com>",
-                to: user.email,
-                subject: "Reset Your GreenBasket Password",
-                text: `You requested a password reset for your GreenBasket account.
+            const { data, error } =
+                await resend.emails.send({
+                    from: "GreenBasket <abdullahalmamun7776@gmail.com>",
+                    to: user.email,
+                    subject:
+                        "Reset Your GreenBasket Password",
+                    text: `You requested a password reset for your GreenBasket account.
 
 Click the link below to reset your password:
 
@@ -269,7 +271,24 @@ ${resetLink}
 This link will expire in 15 minutes.
 
 If you did not request a password reset, you can safely ignore this email.`,
-            });
+                });
+
+            if (error) {
+                console.error(
+                    "Resend email failed:",
+                    error
+                );
+
+                return res.status(500).json({
+                    message:
+                        "Unable to send password reset email",
+                });
+            }
+
+            console.log(
+                "Password reset email sent successfully:",
+                data
+            );
 
             res.json({
                 message:
