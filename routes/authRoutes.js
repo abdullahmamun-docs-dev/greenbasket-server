@@ -9,7 +9,7 @@ const {
 const { ObjectId } = require("mongodb");
 
 const { OAuth2Client } = require("google-auth-library");
-const { Resend } = require("resend");
+const { BrevoClient } = require("@getbrevo/brevo");
 
 const authRoutes = (client) => {
     const router = express.Router();
@@ -17,9 +17,9 @@ const authRoutes = (client) => {
     const db = client.db("greenbasket");
     const usersCollection = db.collection("users");
 
-    const resend = new Resend(
-        process.env.RESEND_API_KEY
-    );
+    const brevo = new BrevoClient({
+        apiKey: process.env.BREVO_API_KEY,
+    });
 
     const googleClient = new OAuth2Client(
         process.env.GOOGLE_CLIENT_ID
@@ -256,13 +256,21 @@ const authRoutes = (client) => {
             const resetLink =
                 `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
 
-            const { data, error } =
-                await resend.emails.send({
-                    from: "GreenBasket <abdullahalmamun7776@gmail.com>",
-                    to: user.email,
-                    subject:
-                        "Reset Your GreenBasket Password",
-                    text: `You requested a password reset for your GreenBasket account.
+            try {
+                const result =
+                    await brevo.transactionalEmails.sendTransacEmail({
+                        sender: {
+                            name: "GreenBasket",
+                            email: "abdullahalmamun7776@gmail.com",
+                        },
+                        to: [
+                            {
+                                email: user.email,
+                            },
+                        ],
+                        subject:
+                            "Reset Your GreenBasket Password",
+                        textContent: `You requested a password reset for your GreenBasket account.
 
 Click the link below to reset your password:
 
@@ -271,12 +279,16 @@ ${resetLink}
 This link will expire in 15 minutes.
 
 If you did not request a password reset, you can safely ignore this email.`,
-                });
+                    });
 
-            if (error) {
+                console.log(
+                    "Password reset email sent successfully:",
+                    result
+                );
+            } catch (emailError) {
                 console.error(
-                    "Resend email failed:",
-                    error
+                    "Brevo email failed:",
+                    emailError
                 );
 
                 return res.status(500).json({
@@ -284,11 +296,6 @@ If you did not request a password reset, you can safely ignore this email.`,
                         "Unable to send password reset email",
                 });
             }
-
-            console.log(
-                "Password reset email sent successfully:",
-                data
-            );
 
             res.json({
                 message:
