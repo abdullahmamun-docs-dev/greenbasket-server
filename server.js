@@ -41,10 +41,25 @@ const client =
 
 configureAuthMiddleware(client);
 
+const allowedOrigins = [
+  "http://localhost:5173",
+  "https://greenbasket-client-two.vercel.app",
+];
+
 app.use(
   cors({
-    origin:
-      process.env.CLIENT_URL,
+    origin: function (origin, callback) {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin)
+      ) {
+        callback(null, true);
+      } else {
+        callback(
+          new Error("Not allowed by CORS")
+        );
+      }
+    },
     credentials: true,
   })
 );
