@@ -34,6 +34,13 @@ const auth = betterAuth({
   account: {
     storeStateStrategy: "database",
   },
+
+  advanced: {
+    defaultCookieAttributes: {
+      sameSite: "none",
+      secure: true,
+    },
+  },
 });
 
 module.exports = { auth };
