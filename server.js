@@ -3,6 +3,9 @@ const cors = require("cors");
 const { MongoClient, ObjectId } = require("mongodb");
 require("dotenv").config();
 
+const { toNodeHandler } = require("better-auth/node");
+const { auth } = require("./betterAuth");
+
 const productRoutes = require("./routes/productRoutes");
 const authRoutes = require("./routes/authRoutes");
 const orderRoutes = require("./routes/orderRoutes");
@@ -10,34 +13,30 @@ const paymentRoutes = require("./routes/paymentRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
 const aiRoutes = require("./routes/aiRoutes");
+const reviewRoutes = require("./routes/reviewRoutes");
 const couponRoutes = require("./routes/couponRoutes");
+
 const {
   configureAuthMiddleware,
   verifyToken,
 } = require("./middleware/authMiddleware");
-const reviewRoutes = require("./routes/reviewRoutes");
+
 const {
   getStoreForManager,
 } = require("./middleware/storeMiddleware");
 
 const app = express();
 
-const PORT =
-  process.env.PORT || 5000;
+const PORT = process.env.PORT || 5000;
 
-const MONGODB_URI =
-  process.env.MONGODB_URI;
+const MONGODB_URI = process.env.MONGODB_URI;
 
 if (!MONGODB_URI) {
-  console.error(
-    "MONGODB_URI is missing in .env"
-  );
-
+  console.error("MONGODB_URI is missing in .env");
   process.exit(1);
 }
 
-const client =
-  new MongoClient(MONGODB_URI);
+const client = new MongoClient(MONGODB_URI);
 
 configureAuthMiddleware(client);
 
@@ -49,48 +48,54 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: function (origin, callback) {
-      if (
-        !origin ||
-        allowedOrigins.includes(origin)
-      ) {
+      if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
-        callback(
-          new Error("Not allowed by CORS")
-        );
+        callback(new Error("Not allowed by CORS"));
       }
     },
     credentials: true,
   })
 );
 
+// =========================================
+// BETTER AUTH
+// =========================================
+// Better Auth handler must be mounted before
+// express.json() so Better Auth can read the
+// request body correctly.
+//
+// Express 5 uses /*splat for catch-all routes.
+app.all(
+  "/api/better-auth/{*any}",
+  toNodeHandler(auth)
+);
+
+// =========================================
+// BODY PARSER
+// =========================================
+
 app.use(express.json());
 
+// =========================================
+// BASIC TEST ROUTES
+// =========================================
+
 app.get("/", (req, res) => {
-  res.send(
-    "GreenBasket Server is running!"
-  );
+  res.send("GreenBasket Server is running!");
 });
 
-app.get(
-  "/api/products/test",
-  (req, res) => {
-    res.json({
-      message:
-        "Product test route is working",
-    });
-  }
-);
+app.get("/api/products/test", (req, res) => {
+  res.json({
+    message: "Product test route is working",
+  });
+});
 
-app.get(
-  "/api/auth/test",
-  (req, res) => {
-    res.json({
-      message:
-        "Auth test route is working",
-    });
-  }
-);
+app.get("/api/auth/test", (req, res) => {
+  res.json({
+    message: "Auth test route is working",
+  });
+});
 
 // =========================================
 // API ROUTES
@@ -110,7 +115,11 @@ app.use(
   "/api/orders",
   orderRoutes(client)
 );
-app.use("/api/reviews", reviewRoutes(client));
+
+app.use(
+  "/api/reviews",
+  reviewRoutes(client)
+);
 
 app.use(
   "/api/payments",
@@ -131,6 +140,7 @@ app.use(
   "/api/ai",
   aiRoutes(client)
 );
+
 app.use(
   "/api/coupons",
   couponRoutes(client)
@@ -146,26 +156,20 @@ app.patch(
   getStoreForManager(client),
   async (req, res) => {
     try {
-      const {
-        orderId,
-      } = req.params;
+      const { orderId } = req.params;
 
       console.log(
         "COD PAYMENT REQUEST:",
         orderId
       );
 
-      if (
-        !ObjectId.isValid(orderId)
-      ) {
+      if (!ObjectId.isValid(orderId)) {
         return res.status(400).json({
-          message:
-            "Invalid order ID",
+          message: "Invalid order ID",
         });
       }
 
-      const database =
-        client.db("greenbasket");
+      const database = client.db("greenbasket");
 
       const ordersCollection =
         database.collection("orders");
@@ -175,11 +179,8 @@ app.patch(
 
       const order =
         await ordersCollection.findOne({
-          _id:
-            new ObjectId(orderId),
-
-          "items.storeId":
-            storeId,
+          _id: new ObjectId(orderId),
+          "items.storeId": storeId,
         });
 
       if (!order) {
@@ -202,9 +203,7 @@ app.patch(
       }
 
       // MUST BE DELIVERED
-      if (
-        order.status !== "Delivered"
-      ) {
+      if (order.status !== "Delivered") {
         return res.status(400).json({
           message:
             "COD payment can only be marked as paid after the order is delivered",
@@ -223,8 +222,7 @@ app.patch(
         });
       }
 
-      const paidAt =
-        new Date();
+      const paidAt = new Date();
 
       const transactionId =
         `COD-${order._id
@@ -235,37 +233,24 @@ app.patch(
       const result =
         await ordersCollection.updateOne(
           {
-            _id:
-              new ObjectId(orderId),
-
-            "items.storeId":
-              storeId,
-
-            paymentMethod:
-              "cod",
-
+            _id: new ObjectId(orderId),
+            "items.storeId": storeId,
+            paymentMethod: "cod",
             paymentStatus: {
               $ne: "Paid",
             },
           },
           {
             $set: {
-              paymentStatus:
-                "Paid",
-
+              paymentStatus: "Paid",
               transactionId,
-
               paidAt,
-
-              updatedAt:
-                paidAt,
+              updatedAt: paidAt,
             },
           }
         );
 
-      if (
-        result.modifiedCount === 0
-      ) {
+      if (result.modifiedCount === 0) {
         return res.status(400).json({
           message:
             "COD payment status was not changed",
@@ -280,12 +265,8 @@ app.patch(
       return res.status(200).json({
         message:
           "COD payment marked as paid successfully",
-
-        paymentStatus:
-          "Paid",
-
+        paymentStatus: "Paid",
         transactionId,
-
         paidAt,
       });
     } catch (error) {
@@ -308,11 +289,8 @@ app.patch(
 
 app.use((req, res) => {
   res.status(404).json({
-    message:
-      "API route not found",
-
-    path:
-      req.originalUrl,
+    message: "API route not found",
+    path: req.originalUrl,
   });
 });
 
