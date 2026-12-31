@@ -9,6 +9,10 @@ const auth = betterAuth({
 
   secret: process.env.BETTER_AUTH_SECRET,
 
+  baseURL:
+    process.env.BETTER_AUTH_URL ||
+    "http://localhost:5000",
+
   basePath: "/api/better-auth",
 
   emailAndPassword: {
