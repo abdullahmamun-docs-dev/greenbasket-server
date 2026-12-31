@@ -14,6 +14,10 @@ const auth = betterAuth({
     "http://localhost:5000",
 
   basePath: "/api/better-auth",
+  
+  account: {
+  storeStateStrategy: "cookie",
+},
 
   emailAndPassword: {
     enabled: true,
