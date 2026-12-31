@@ -69,11 +69,32 @@ app.use(
 // request body correctly.
 //
 // Express 5 uses /*splat for catch-all routes.
+// app.all(
+//   "/api/better-auth/{*any}",
+//   toNodeHandler(auth)
+// );
+const betterAuthHandler = toNodeHandler(auth);
+
 app.all(
   "/api/better-auth/{*any}",
-  toNodeHandler(auth)
-);
+  async (req, res, next) => {
+    const originalSetHeader = res.setHeader.bind(res);
 
+    res.setHeader = (name, value) => {
+      if (String(name).toLowerCase() === "set-cookie") {
+        console.log("BETTER AUTH SET-COOKIE:", value);
+      }
+
+      return originalSetHeader(name, value);
+    };
+
+    try {
+      await betterAuthHandler(req, res);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 // =========================================
 // BODY PARSER
 // =========================================
