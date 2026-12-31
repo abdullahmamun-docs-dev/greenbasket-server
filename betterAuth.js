@@ -9,9 +9,17 @@ const auth = betterAuth({
 
   secret: process.env.BETTER_AUTH_SECRET,
 
-  baseURL:
-    process.env.BETTER_AUTH_URL ||
-    "http://localhost:5000",
+  baseURL: {
+    allowedHosts: [
+      "localhost:5000",
+      "localhost:5173",
+      "greenbasket-client-two.vercel.app",
+      "greenbasket-server-kqa6.onrender.com",
+      "*.vercel.app",
+    ],
+    protocol: "auto",
+    fallback: "https://greenbasket-client-two.vercel.app",
+  },
 
   basePath: "/api/better-auth",
 
@@ -29,6 +37,7 @@ const auth = betterAuth({
   trustedOrigins: [
     "http://localhost:5173",
     "https://greenbasket-client-two.vercel.app",
+    "https://greenbasket-server-kqa6.onrender.com",
   ],
 
   account: {
