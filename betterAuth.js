@@ -30,11 +30,9 @@ const auth = betterAuth({
     "http://localhost:5173",
     "https://greenbasket-client-two.vercel.app",
   ],
-    advanced: {
-    defaultCookieAttributes: {
-      sameSite: "none",
-      secure: true,
-    },
+
+  account: {
+    storeStateStrategy: "database",
   },
 });
 
