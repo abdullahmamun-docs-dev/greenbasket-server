@@ -48,9 +48,12 @@ const allowedOrigins = [
 app.use(
   cors({
     origin: function (origin, callback) {
+      console.log("CORS REQUEST ORIGIN:", origin);
+
       if (!origin || allowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
+        console.error("CORS BLOCKED ORIGIN:", origin);
         callback(new Error("Not allowed by CORS"));
       }
     },
